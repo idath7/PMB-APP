@@ -247,14 +247,14 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
     });
 
     let form_fields = FormField::ensure_defaults().await?;
-    let form_config = school.effective_form_config();
+    let form_config = school.effective_form_config().public_sanitized();
     let portal_content = PortalContent::current().await?;
     let chrome = portal_content.chrome_view(&school);
 
     Ok(inertia::render(
         "Applicant/Portal",
         props! {
-            schoolDetail => school,
+            schoolDetail => school.public_detail(),
             activeYear => active_year,
             openWaves => open_waves,
             majors => majors,

@@ -61,8 +61,27 @@ struct PaymentQueueRow {
     created_at: String,
 }
 
-pub async fn index(Query(filter): Query<PaymentFilterQuery>) -> laravel::Result<Page> {
+async fn ensure_registration_in_scope(user: &User, registration_id: u64) -> laravel::Result<()> {
+    let Some(scoped_majors) = rbac::user_scoped_major_ids(user).await? else {
+        return Ok(());
+    };
+    let allowed = db::table("registration_major_choices")
+        .filter(
+            col("registration_id").eq(registration_id as i64)
+                & col("major_id").is_in(scoped_majors.iter().map(|&id| id as i64).collect::<Vec<_>>()),
+        )
+        .exists()
+        .await?;
+    laravel::abort_unless(allowed, 404)?;
+    Ok(())
+}
+
+pub async fn index(
+    Authenticated(user): Authenticated<User>,
+    Query(filter): Query<PaymentFilterQuery>,
+) -> laravel::Result<Page> {
     let school = SchoolSetting::current().await?;
+    let scoped_majors = rbac::user_scoped_major_ids(&user).await?;
     let per_page = filter.per_page.unwrap_or(25).clamp(1, 500);
     let requested_page = filter.page.map(|p| p.max(1));
     let status_clean = filter
@@ -79,6 +98,13 @@ pub async fn index(Query(filter): Query<PaymentFilterQuery>) -> laravel::Result<
         .map(|s| s.chars().take(120).collect::<String>());
 
     let mut base_query = Invoice::query();
+    if let Some(ref allowed_majors) = scoped_majors {
+        let major_i64: Vec<i64> = allowed_majors.iter().map(|&id| id as i64).collect();
+        let scoped_reg_subquery = db::table("registration_major_choices")
+            .select(["registration_id"])
+            .filter(col("major_id").is_in(&major_i64));
+        base_query = base_query.filter(Invoice::registration_id.is_in(scoped_reg_subquery));
+    }
     if let Some(ref st) = status_clean {
         base_query = base_query.filter(Invoice::status.eq(st.as_str()));
     }
@@ -180,7 +206,13 @@ pub async fn index(Query(filter): Query<PaymentFilterQuery>) -> laravel::Result<
     ))
 }
 
-pub async fn download_proof(payment: Payment) -> laravel::Result<FileResponse> {
+pub async fn download_proof(
+    Authenticated(user): Authenticated<User>,
+    payment: Payment,
+) -> laravel::Result<FileResponse> {
+    let invoice = Invoice::find_or_fail(payment.invoice_id).await?;
+    ensure_registration_in_scope(&user, invoice.registration_id).await?;
+
     let Some(path) = payment.proof_file_path else {
         laravel::abort!(404);
     };
@@ -196,6 +228,7 @@ pub async fn verify(
 ) -> laravel::Result<Redirect> {
     let (form, request) = input.into_parts();
     let mut invoice = Invoice::find_or_fail(payment.invoice_id).await?;
+    ensure_registration_in_scope(&user, invoice.registration_id).await?;
     let mut registration = Registration::find_or_fail(invoice.registration_id).await?;
 
     match form.action.as_str() {

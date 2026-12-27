@@ -58,6 +58,44 @@ pub async fn user_permissions(user: &User) -> laravel::Result<Vec<String>> {
     Ok(keys)
 }
 
+/// Fetches a user's roles and distinct permission keys without querying `user_roles` twice.
+pub async fn user_roles_and_permissions(user: &User) -> laravel::Result<(Vec<RoleSummary>, Vec<String>)> {
+    let roles = user_roles(user.id).await?;
+    if !user.is_active {
+        return Ok((roles, Vec::new()));
+    }
+
+    if user.is_super_admin {
+        let mut keys: Vec<String> = Permission::query()
+            .order_by(Permission::key.asc())
+            .get()
+            .await?
+            .into_iter()
+            .map(|p| p.key)
+            .collect();
+        if keys.is_empty() {
+            keys.push("*".to_owned());
+        }
+        return Ok((roles, keys));
+    }
+
+    if roles.is_empty() {
+        return Ok((roles, Vec::new()));
+    }
+
+    let role_ids: Vec<i64> = roles.iter().map(|r| r.id as i64).collect();
+    let keys: Vec<String> = db::table("permissions as p")
+        .join("role_permissions as rp", col("rp.permission_id").eq(col("p.id")))
+        .filter(col("rp.role_id").is_in(&role_ids))
+        .select(["p.key"])
+        .distinct()
+        .order_by("p.key")
+        .pluck("key")
+        .await?;
+
+    Ok((roles, keys))
+}
+
 pub async fn user_has_permission(user: &User, key: &str) -> laravel::Result<bool> {
     if !user.is_active {
         return Ok(false);

@@ -26,75 +26,80 @@ struct PublicTrackSummary {
 }
 
 pub async fn show(request: Request) -> laravel::Result<Page> {
-    let school = SchoolSetting::current().await?;
+    let (school, active_year, majors, mut portal_content, raw_slide_models, raw_banner_models) = tokio::try_join!(
+        SchoolSetting::current(),
+        AcademicYear::query().filter(AcademicYear::is_active.eq(true)).first(),
+        Major::query()
+            .filter(Major::is_active.eq(true))
+            .order_by(Major::sort_order.asc())
+            .order_by(Major::id.asc())
+            .get(),
+        PortalContent::current(),
+        PortalSlide::active_list(),
+        PortalBanner::active_list(),
+    )?;
 
-    let active_year = AcademicYear::query()
-        .filter(AcademicYear::is_active.eq(true))
-        .first()
-        .await?;
-
-    let waves = if let Some(ref year) = active_year {
-        AdmissionWave::query()
-            .filter(AdmissionWave::academic_year_id.eq(year.id))
-            .order_by(AdmissionWave::registration_start_date.asc())
-            .get()
-            .await?
+    let (waves, tracks) = if let Some(ref year) = active_year {
+        tokio::try_join!(
+            AdmissionWave::query()
+                .filter(AdmissionWave::academic_year_id.eq(year.id))
+                .order_by(AdmissionWave::registration_start_date.asc())
+                .get(),
+            AdmissionTrack::query()
+                .filter(AdmissionTrack::academic_year_id.eq(year.id) & AdmissionTrack::is_active.eq(true))
+                .order_by(AdmissionTrack::sort_order.asc())
+                .order_by(AdmissionTrack::id.asc())
+                .get(),
+        )?
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
 
     let active_wave = waves.iter().find(|w| w.status == "open").or_else(|| waves.first());
-
-    let majors = Major::query()
-        .filter(Major::is_active.eq(true))
-        .order_by(Major::sort_order.asc())
-        .order_by(Major::id.asc())
-        .get()
-        .await?;
-
-    let tracks = if let Some(ref year) = active_year {
-        AdmissionTrack::query()
-            .filter(AdmissionTrack::academic_year_id.eq(year.id) & AdmissionTrack::is_active.eq(true))
-            .order_by(AdmissionTrack::sort_order.asc())
-            .order_by(AdmissionTrack::id.asc())
-            .get()
-            .await?
-    } else {
-        Vec::new()
-    };
-
     let track_ids: Vec<u64> = tracks.iter().map(|t| t.id).collect();
     let mut docs_map: HashMap<u64, Vec<TrackDocumentRequirement>> = HashMap::new();
     let mut scores_map: HashMap<u64, Vec<TrackScoringComponent>> = HashMap::new();
 
-    if !track_ids.is_empty() {
-        for doc in TrackDocumentRequirement::query()
-            .filter(TrackDocumentRequirement::track_id.is_in(&track_ids))
-            .order_by(TrackDocumentRequirement::sort_order.asc())
-            .get()
-            .await?
-        {
-            docs_map.entry(doc.track_id).or_default().push(doc);
+    let docs_fut = async {
+        if track_ids.is_empty() {
+            Ok(Vec::new())
+        } else {
+            TrackDocumentRequirement::query()
+                .filter(TrackDocumentRequirement::track_id.is_in(&track_ids))
+                .order_by(TrackDocumentRequirement::sort_order.asc())
+                .get()
+                .await
         }
-
-        for comp in TrackScoringComponent::query()
-            .filter(TrackScoringComponent::track_id.is_in(&track_ids) & TrackScoringComponent::is_active.eq(true))
-            .order_by(TrackScoringComponent::tie_breaker_priority.asc())
-            .get()
-            .await?
-        {
-            scores_map.entry(comp.track_id).or_default().push(comp);
-        }
-    }
-
-    let quotas = if let Some(wave) = active_wave {
-        TrackMajorQuota::query()
-            .filter(TrackMajorQuota::wave_id.eq(wave.id))
-            .get()
-            .await?
-    } else {
-        Vec::new()
     };
+    let scores_fut = async {
+        if track_ids.is_empty() {
+            Ok(Vec::new())
+        } else {
+            TrackScoringComponent::query()
+                .filter(TrackScoringComponent::track_id.is_in(&track_ids) & TrackScoringComponent::is_active.eq(true))
+                .order_by(TrackScoringComponent::tie_breaker_priority.asc())
+                .get()
+                .await
+        }
+    };
+    let quotas_fut = async {
+        if let Some(wave) = active_wave {
+            TrackMajorQuota::query()
+                .filter(TrackMajorQuota::wave_id.eq(wave.id))
+                .get()
+                .await
+        } else {
+            Ok(Vec::new())
+        }
+    };
+
+    let (docs_list, scores_list, quotas) = tokio::try_join!(docs_fut, scores_fut, quotas_fut)?;
+    for doc in docs_list {
+        docs_map.entry(doc.track_id).or_default().push(doc);
+    }
+    for comp in scores_list {
+        scores_map.entry(comp.track_id).or_default().push(comp);
+    }
 
     let public_tracks: Vec<PublicTrackSummary> = tracks
         .into_iter()
@@ -111,7 +116,6 @@ pub async fn show(request: Request) -> laravel::Result<Page> {
         })
         .collect();
 
-    let mut portal_content = PortalContent::current().await?;
     let banner_url = portal_content.banner_url();
     let portal_chrome = portal_content.chrome_view(&school);
     let announcement_enabled = portal_content.announcement_feature_enabled;
@@ -132,23 +136,18 @@ pub async fn show(request: Request) -> laravel::Result<Page> {
         .as_ref()
         .map(|l| l.0.clone())
         .unwrap_or_default();
-    let raw_slide_models = PortalSlide::active_list().await?;
     let first_slide_model = raw_slide_models
         .iter()
         .find(|s| s.image_path.as_deref().is_some_and(|p| !p.trim().is_empty()));
     seo::apply_welcome_head(&request, &school, &portal_content, first_slide_model, &public_faqs);
     let raw_slides: Vec<PortalSlideView> = raw_slide_models.iter().map(PortalSlideView::from).collect();
     let slides = filter_slides_for_public(raw_slides, announcement_enabled);
-    let banners: Vec<PortalBannerView> = PortalBanner::active_list()
-        .await?
-        .iter()
-        .map(PortalBannerView::from)
-        .collect();
+    let banners: Vec<PortalBannerView> = raw_banner_models.iter().map(PortalBannerView::from).collect();
 
     Ok(inertia::render(
         "Welcome",
         props! {
-            schoolDetail => school,
+            schoolDetail => school.public_detail(),
             portalContent => portal_content,
             portalChrome => portal_chrome,
             portalMap => portal_map,

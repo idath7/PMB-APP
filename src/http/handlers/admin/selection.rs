@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page, props};
@@ -269,48 +269,47 @@ pub async fn finalize(
 
 pub async fn reregistrations_index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
     let scoped_majors = rbac::user_scoped_major_ids(&user).await?;
-    let scoped_set: Option<HashSet<u64>> = scoped_majors.as_ref().map(|ids| ids.iter().copied().collect());
 
-    let mut reregs = Reregistration::query()
-        .order_by(Reregistration::id.desc())
-        .get()
-        .await?;
-
-    if let Some(ref allowed) = scoped_set {
-        reregs.retain(|r| allowed.contains(&r.accepted_major_id));
-    }
-
-    let reg_ids: Vec<u64> = reregs.iter().map(|r| r.registration_id).collect();
-    let regs: HashMap<u64, Registration> = if reg_ids.is_empty() {
-        HashMap::new()
+    let reregs = if let Some(ref allowed) = scoped_majors {
+        if allowed.is_empty() {
+            Vec::new()
+        } else {
+            Reregistration::query()
+                .filter(Reregistration::accepted_major_id.is_in(allowed))
+                .order_by(Reregistration::id.desc())
+                .get()
+                .await?
+        }
     } else {
-        Registration::query()
-            .filter(Registration::id.is_in(&reg_ids))
+        Reregistration::query()
+            .order_by(Reregistration::id.desc())
             .get()
             .await?
-            .into_iter()
-            .map(|r| (r.id, r))
-            .collect()
     };
 
-    let waves: HashMap<u64, String> = AdmissionWave::query()
-        .get()
-        .await?
-        .into_iter()
-        .map(|w| (w.id, w.name))
-        .collect();
-    let tracks: HashMap<u64, String> = AdmissionTrack::query()
-        .get()
-        .await?
-        .into_iter()
-        .map(|t| (t.id, t.name))
-        .collect();
-    let majors: HashMap<u64, (String, String)> = Major::query()
-        .get()
-        .await?
-        .into_iter()
-        .map(|m| (m.id, (m.code, m.name)))
-        .collect();
+    let reg_ids: Vec<u64> = reregs.iter().map(|r| r.registration_id).collect();
+    let regs_fut = async {
+        if reg_ids.is_empty() {
+            Ok(Vec::new())
+        } else {
+            Registration::query()
+                .filter(Registration::id.is_in(&reg_ids))
+                .get()
+                .await
+        }
+    };
+
+    let (reg_list, wave_list, track_list, major_list) = tokio::try_join!(
+        regs_fut,
+        AdmissionWave::query().get(),
+        AdmissionTrack::query().get(),
+        Major::query().get(),
+    )?;
+
+    let regs: HashMap<u64, Registration> = reg_list.into_iter().map(|r| (r.id, r)).collect();
+    let waves: HashMap<u64, String> = wave_list.into_iter().map(|w| (w.id, w.name)).collect();
+    let tracks: HashMap<u64, String> = track_list.into_iter().map(|t| (t.id, t.name)).collect();
+    let majors: HashMap<u64, (String, String)> = major_list.into_iter().map(|m| (m.id, (m.code, m.name))).collect();
 
     let rows: Vec<ReregistrationRow> = reregs
         .into_iter()

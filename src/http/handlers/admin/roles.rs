@@ -116,11 +116,37 @@ pub async fn index() -> laravel::Result<Page> {
     ))
 }
 
+async fn ensure_actor_can_grant_permissions(
+    actor: &User,
+    permission_ids: &[u64],
+) -> laravel::Result<Result<(), String>> {
+    if actor.is_super_admin || permission_ids.is_empty() {
+        return Ok(Ok(()));
+    }
+
+    let actor_perms: std::collections::HashSet<String> = rbac::user_permissions(actor).await?.into_iter().collect();
+    let requested = Permission::query()
+        .filter(Permission::id.is_in(permission_ids))
+        .get()
+        .await?;
+    if requested.iter().any(|p| !actor_perms.contains(&p.key)) {
+        return Ok(Err(
+            "Anda tidak dapat memberikan hak akses yang tidak dimiliki akun Anda sendiri.".to_owned(),
+        ));
+    }
+
+    Ok(Ok(()))
+}
+
 pub async fn store(
     Authenticated(actor): Authenticated<User>,
     input: ValidRequest<StoreRoleInput>,
 ) -> laravel::Result<Redirect> {
     let (form, request) = input.into_parts();
+
+    if let Err(msg) = ensure_actor_can_grant_permissions(&actor, &form.permission_ids).await? {
+        invalid!(permission_ids => msg);
+    }
 
     let clean_slug = sanitize_slug(&form.slug);
     if clean_slug.is_empty() {
@@ -169,6 +195,14 @@ pub async fn update(
     input: ValidRequest<UpdateRoleInput>,
 ) -> laravel::Result<Redirect> {
     let (form, request) = input.into_parts();
+
+    if role.slug == "super_admin" && !actor.is_super_admin {
+        laravel::abort!(403);
+    }
+
+    if let Err(msg) = ensure_actor_can_grant_permissions(&actor, &form.permission_ids).await? {
+        invalid!(permission_ids => msg);
+    }
 
     let before = json!({
         "slug": role.slug,

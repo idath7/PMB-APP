@@ -35,12 +35,14 @@ pub fn routes(route: &mut Router) {
     route
         .get("/cek-status", public_portal::check_status)
         .middleware(Throttle::per_minute(30));
-    route.get("/verifikasi/{token}", public_portal::verify_qr);
+    route
+        .get("/verifikasi/{token}", public_portal::verify_qr)
+        .middleware(Throttle::per_minute(60));
 
     // Public Applicant guest routes (isolated from Admin cookie so Admins can test /daftar & /login)
     route.middleware(redirect_if_applicant_authenticated).group(|route| {
         route.get("/login", auth::show_login);
-        route.post("/login", auth::login);
+        route.post("/login", auth::login).middleware(Throttle::per_minute(30));
         route
             .post("/login/select-account", auth::select_applicant_account)
             .middleware(Throttle::per_minute(20));
@@ -73,7 +75,9 @@ pub fn routes(route: &mut Router) {
         .group(|route| {
             route.get("/panitia", async || Redirect::to(admin_auth::ADMIN_LOGIN_PATH));
             route.get(admin_auth::ADMIN_LOGIN_PATH, auth::show_admin_login);
-            route.post(admin_auth::ADMIN_LOGIN_PATH, auth::admin_login);
+            route
+                .post(admin_auth::ADMIN_LOGIN_PATH, auth::admin_login)
+                .middleware(Throttle::per_minute(30));
             route
                 .post("/panitia/auth/whatsapp/request", auth::request_admin_wa_login_otp)
                 .middleware(Throttle::per_minute(10));

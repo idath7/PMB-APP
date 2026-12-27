@@ -88,6 +88,44 @@ fn default_true() -> bool {
     true
 }
 
+/// Prevents non-super-admin actors with `admins.manage` from escalating privileges by assigning
+/// the `super_admin` role or any role that grants permissions the actor does not hold.
+async fn ensure_actor_can_assign_roles(actor: &User, role_ids: &[u64]) -> laravel::Result<Result<(), String>> {
+    if actor.is_super_admin || role_ids.is_empty() {
+        return Ok(Ok(()));
+    }
+
+    let target_roles = Role::query().filter(Role::id.is_in(role_ids)).get().await?;
+    if target_roles.iter().any(|r| r.slug == "super_admin") {
+        return Ok(Err(
+            "Hanya Super Admin yang dapat menetapkan role Super Admin.".to_owned()
+        ));
+    }
+
+    let actor_perms: std::collections::HashSet<String> = rbac::user_permissions(actor).await?.into_iter().collect();
+    let target_role_ids: Vec<i64> = target_roles.iter().map(|r| r.id as i64).collect();
+    if !target_role_ids.is_empty() {
+        let granted_keys: Vec<String> = laravel::db::table("permissions as p")
+            .join(
+                "role_permissions as rp",
+                laravel::db::col("rp.permission_id").eq(laravel::db::col("p.id")),
+            )
+            .filter(laravel::db::col("rp.role_id").is_in(&target_role_ids))
+            .select(["p.key"])
+            .distinct()
+            .pluck("key")
+            .await?;
+
+        if granted_keys.iter().any(|k| !actor_perms.contains(k)) {
+            return Ok(Err(
+                "Anda tidak dapat menetapkan role yang memiliki hak akses di atas kewenangan akun Anda.".to_owned(),
+            ));
+        }
+    }
+
+    Ok(Ok(()))
+}
+
 pub async fn index() -> laravel::Result<Page> {
     let users = User::query()
         .filter(User::user_type.eq("admin") | User::is_super_admin.eq(true))
@@ -150,6 +188,9 @@ pub async fn store(
 
     if form.is_super_admin && !actor.is_super_admin {
         invalid!(is_super_admin => "Hanya Super Admin yang dapat menetapkan status Super Admin.");
+    }
+    if let Err(msg) = ensure_actor_can_assign_roles(&actor, &form.role_ids).await? {
+        invalid!(role_ids => msg);
     }
 
     let clean_nip = match digits::validate_optional_digits(form.nip.as_deref(), "NIP", 5, 30) {
@@ -243,12 +284,19 @@ pub async fn update(
 ) -> laravel::Result<Redirect> {
     let (form, request) = input.into_parts();
 
+    if !target.is_super_admin && target.user_type != "admin" {
+        laravel::abort!(404);
+    }
+
     if target.is_super_admin && !actor.is_super_admin {
         laravel::abort!(403);
     }
 
     if form.is_super_admin && !actor.is_super_admin {
         invalid!(is_super_admin => "Hanya Super Admin yang dapat memberikan hak Super Admin.");
+    }
+    if let Err(msg) = ensure_actor_can_assign_roles(&actor, &form.role_ids).await? {
+        invalid!(role_ids => msg);
     }
 
     if target.id == actor.id && !form.is_active {
@@ -432,6 +480,10 @@ pub async fn destroy(
 ) -> laravel::Result<Redirect> {
     if target.id == actor.id {
         invalid!(email => "Anda tidak dapat menghapus akun Anda sendiri.");
+    }
+
+    if !target.is_super_admin && target.user_type != "admin" {
+        laravel::abort!(404);
     }
 
     if target.is_super_admin && !actor.is_super_admin {

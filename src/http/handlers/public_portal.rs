@@ -180,7 +180,7 @@ pub async fn check_status(Query(query): Query<StatusSearchQuery>, request: Reque
     Ok(inertia::render(
         "Public/CheckStatus",
         props! {
-            schoolDetail => school,
+            schoolDetail => school.public_detail(),
             portalChrome => portal_chrome,
             activeYear => active_year,
             announcementEnabled => announcement_enabled,
@@ -243,7 +243,7 @@ pub async fn verify_qr(
     Ok(inertia::render(
         "Public/VerifyQr",
         props! {
-            schoolDetail => school,
+            schoolDetail => school.public_detail(),
             portalChrome => portal_chrome,
             token => token,
             verified => verified,

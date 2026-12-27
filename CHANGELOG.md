@@ -2,6 +2,25 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.24.0] - 2026-12-28
+
+### Keamanan
+- **Sanitasi Penuh Data Profil Sekolah di Halaman Publik & Pendaftar:**
+  - Memisahkan data profil publik sekolah dari konfigurasi internal sehingga alamat server WhatsApp internal, nama sesi gateway, daftar nomor/grup WA panitia penerima notifikasi, daftar pengecualian nomor WA kolektif, serta status fitur OTP panitia tidak pernah dikirim ke halaman publik (`/`, `/cek-status`, `/verifikasi`), portal pendaftar (`/portal`), maupun dashboard panitia umum.
+- **Proteksi Anti-Eskalasi Hak Akses & Batas Akun Panitia:**
+  - Mencegah admin non-Super Admin menetapkan role Super Admin atau memberikan izin di atas kewenangan akunnya sendiri saat mengelola akun panitia maupun role, memblokir penyuntingan role Super Admin, serta memastikan endpoint manajemen panitia tidak dapat menargetkan akun peserta.
+- **Pembatasan Jurusan Menyeluruh pada Laporan & Pembayaran:**
+  - Menegakkan batas cakupan jurusan langsung pada query database untuk halaman ringkasan laporan, ekspor Excel/PDF, daftar tagihan pembayaran, unduhan bukti transfer, dan verifikasi pembayaran.
+- **Penguatan Pembatasan Laju Permintaan (Rate Limiting):**
+  - Menambahkan pembatasan laju permintaan pada halaman verifikasi QR publik serta lapisan perlindungan tambahan per alamat IP pada jalur masuk peserta dan panitia.
+
+### Diubah & Dioptimalkan
+- **Agregasi SQL Langsung & Filter Cakupan Fleksibel di Dashboard Panitia (`/admin`):**
+  - Mengubah perhitungan KPI, grafik per jurusan/jalur, dan 8 pendaftar terbaru di Dashboard menjadi agregasi langsung di database dengan pemakaian memori konstan untuk skala ribuan pendaftar.
+  - Menambahkan pemilih cakupan data fleksibel di Dashboard: **Tahun Ajaran Aktif (Semua Gelombang)** sebagai default, **Semua Tahun Ajaran**, atau **filter per Gelombang** yang otomatis memuat ulang tanpa tombol manual.
+- **Optimasi Performa Laporan, Daftar Ulang, & Pemuatan Halaman:**
+  - Pratinjau halaman Laporan kini menghitung ringkasan langsung di database tanpa membaca aset cetak PDF atau merakit baris ekspor Excel di awal; filter gelombang & jurusan pada Laporan dan Daftar Ulang dipindahkan ke database; query autentikasi peran/hak akses & beranda publik kini dijalankan paralel bersama 4 index komposit baru pada database.
+
 ## [1.23.2] - 2026-12-28
 
 ### Diubah

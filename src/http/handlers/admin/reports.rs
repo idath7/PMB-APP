@@ -1,6 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use laravel::auth::Authenticated;
+use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::storage;
@@ -43,6 +44,34 @@ struct ReportSummaryProp {
     total_quota: i64,
 }
 
+#[derive(Debug, Default, db::FromRow)]
+struct ReportKpiRow {
+    total_applicants: i64,
+    verified: i64,
+    accepted: i64,
+    reregistered: i64,
+}
+
+#[derive(Debug, db::FromRow)]
+struct MajorAppAggRow {
+    major_id: i64,
+    total_applicants: i64,
+    verified: i64,
+}
+
+#[derive(Debug, db::FromRow)]
+struct MajorReregAggRow {
+    major_id: i64,
+    accepted: i64,
+    reregistered: i64,
+}
+
+struct CompiledReportSummary {
+    academic_year_name: String,
+    summary: ReportSummaryProp,
+    major_props: Vec<MajorRecapProp>,
+}
+
 struct CompiledReportDataset {
     school_name: String,
     school_logo_jpeg: Option<Vec<u8>>,
@@ -51,78 +80,242 @@ struct CompiledReportDataset {
     wave_label: String,
     summary: ReportSummaryProp,
     major_rows: Vec<CommitteeRecapMajorRow>,
-    major_props: Vec<MajorRecapProp>,
     excel_applicants: Vec<ExcelApplicantRow>,
     excel_selections: Vec<ExcelSelectionRow>,
 }
 
-async fn compile_report_dataset(wave_id: Option<u64>) -> laravel::Result<CompiledReportDataset> {
-    let school = SchoolSetting::current().await?;
-    let dt_cfg = RegionalDateTimeConfig::from_school(&school);
-    let school_logo_jpeg = match school.school_logo_pdf_path.as_deref() {
-        Some(path) => match storage::disk("local") {
-            Ok(disk) => disk.get(path).await.ok().map(|b| b.to_vec()),
-            Err(_) => None,
-        },
-        None => None,
-    };
-    let active_year = AcademicYear::query()
-        .filter(AcademicYear::is_active.eq(true))
-        .first()
-        .await?;
+/// Fast SQL-aggregated report summary for the web preview page (no PDF logo disk read, no Excel rows built).
+async fn compile_report_summary(user: &User, wave_id: Option<u64>) -> laravel::Result<CompiledReportSummary> {
+    let (scoped_majors, active_year, majors) = tokio::try_join!(
+        rbac::user_scoped_major_ids(user),
+        AcademicYear::query().filter(AcademicYear::is_active.eq(true)).first(),
+        Major::query()
+            .filter(Major::is_active.eq(true))
+            .order_by(Major::sort_order.asc())
+            .order_by(Major::id.asc())
+            .get(),
+    )?;
+
     let academic_year_name = active_year
         .as_ref()
         .map(|y| y.name.clone())
         .unwrap_or_else(|| "Aktif".to_owned());
 
-    let waves = AdmissionWave::query().order_by(AdmissionWave::id.desc()).get().await?;
+    let scoped_set: Option<HashSet<u64>> = scoped_majors.as_ref().map(|ids| ids.iter().copied().collect());
+    let visible_majors: Vec<&Major> = majors
+        .iter()
+        .filter(|m| {
+            scoped_set
+                .as_ref()
+                .map(|allowed| allowed.contains(&m.id))
+                .unwrap_or(true)
+        })
+        .collect();
+
+    let empty_major_scope = scoped_majors.as_ref().is_some_and(Vec::is_empty);
+    let (kpi, major_app_rows, major_rereg_rows) = if empty_major_scope {
+        (ReportKpiRow::default(), Vec::new(), Vec::new())
+    } else {
+        let no_wave_filter = wave_id.is_none();
+        let target_wave_id = wave_id.unwrap_or(0) as i64;
+        let no_major_filter = scoped_majors.is_none();
+        let major_ids: Vec<i64> = scoped_majors
+            .as_ref()
+            .map(|ids| ids.iter().map(|&id| id as i64).collect())
+            .unwrap_or_else(|| vec![-1_i64]);
+
+        let kpi_fut = db::query!(
+            "SELECT
+                COUNT(*)::bigint AS total_applicants,
+                COUNT(*) FILTER (WHERE r.status IN ('verified', 'accepted', 'reregistered'))::bigint AS verified,
+                COUNT(*) FILTER (WHERE r.status IN ('accepted', 'reregistered'))::bigint AS accepted,
+                COUNT(*) FILTER (WHERE r.status = 'reregistered')::bigint AS reregistered
+            FROM registrations r
+            WHERE r.status <> 'draft'
+              AND ({no_wave_filter} OR r.wave_id = {target_wave_id})
+              AND ({no_major_filter} OR EXISTS (
+                  SELECT 1 FROM registration_major_choices sc
+                  WHERE sc.registration_id = r.id AND sc.major_id IN ({...major_ids})
+              ))"
+        )
+        .select_one_as::<ReportKpiRow>();
+
+        let app_fut = db::query!(
+            "SELECT
+                c.major_id::bigint AS major_id,
+                COUNT(*)::bigint AS total_applicants,
+                COUNT(*) FILTER (WHERE r.status IN ('verified', 'accepted', 'reregistered'))::bigint AS verified
+            FROM registrations r
+            JOIN registration_major_choices c ON c.registration_id = r.id AND c.priority = 1
+            WHERE r.status <> 'draft'
+              AND ({no_wave_filter} OR r.wave_id = {target_wave_id})
+              AND ({no_major_filter} OR EXISTS (
+                  SELECT 1 FROM registration_major_choices sc
+                  WHERE sc.registration_id = r.id AND sc.major_id IN ({...major_ids})
+              ))
+            GROUP BY c.major_id"
+        )
+        .select_as::<MajorAppAggRow>();
+
+        let rereg_fut = db::query!(
+            "SELECT
+                rr.accepted_major_id::bigint AS major_id,
+                COUNT(*) FILTER (WHERE r.status IN ('accepted', 'reregistered'))::bigint AS accepted,
+                COUNT(*) FILTER (WHERE r.status = 'reregistered')::bigint AS reregistered
+            FROM registrations r
+            JOIN reregistrations rr ON rr.registration_id = r.id
+            WHERE r.status <> 'draft'
+              AND ({no_wave_filter} OR r.wave_id = {target_wave_id})
+              AND ({no_major_filter} OR EXISTS (
+                  SELECT 1 FROM registration_major_choices sc
+                  WHERE sc.registration_id = r.id AND sc.major_id IN ({...major_ids})
+              ))
+            GROUP BY rr.accepted_major_id"
+        )
+        .select_as::<MajorReregAggRow>();
+
+        let (kpi_opt, app_rows, rr_rows) = tokio::try_join!(kpi_fut, app_fut, rereg_fut)?;
+        (kpi_opt.unwrap_or_default(), app_rows, rr_rows)
+    };
+
+    let mut applicants_per_major: HashMap<u64, u64> = HashMap::new();
+    let mut verified_per_major: HashMap<u64, u64> = HashMap::new();
+    for row in major_app_rows {
+        let mid = row.major_id as u64;
+        applicants_per_major.insert(mid, row.total_applicants.max(0) as u64);
+        verified_per_major.insert(mid, row.verified.max(0) as u64);
+    }
+    let mut accepted_per_major: HashMap<u64, u64> = HashMap::new();
+    let mut rereg_per_major: HashMap<u64, u64> = HashMap::new();
+    for row in major_rereg_rows {
+        let mid = row.major_id as u64;
+        accepted_per_major.insert(mid, row.accepted.max(0) as u64);
+        rereg_per_major.insert(mid, row.reregistered.max(0) as u64);
+    }
+
+    let mut total_quota = 0_i64;
+    let mut major_props = Vec::with_capacity(visible_majors.len());
+    for m in &visible_majors {
+        total_quota += m.total_quota.max(0) as i64;
+        major_props.push(MajorRecapProp {
+            id: m.id,
+            code: m.code.clone(),
+            name: m.name.clone(),
+            quota: m.total_quota,
+            total_applicants: applicants_per_major.get(&m.id).copied().unwrap_or(0),
+            verified: verified_per_major.get(&m.id).copied().unwrap_or(0),
+            accepted: accepted_per_major.get(&m.id).copied().unwrap_or(0),
+            reregistered: rereg_per_major.get(&m.id).copied().unwrap_or(0),
+        });
+    }
+
+    Ok(CompiledReportSummary {
+        academic_year_name,
+        summary: ReportSummaryProp {
+            total_applicants: kpi.total_applicants.max(0) as u64,
+            verified: kpi.verified.max(0) as u64,
+            accepted: kpi.accepted.max(0) as u64,
+            reregistered: kpi.reregistered.max(0) as u64,
+            total_quota,
+        },
+        major_props,
+    })
+}
+
+async fn compile_report_dataset(
+    user: &User,
+    wave_id: Option<u64>,
+    load_pdf_logo: bool,
+) -> laravel::Result<CompiledReportDataset> {
+    let (school, scoped_majors, active_year, waves, tracks, majors) = tokio::try_join!(
+        SchoolSetting::current(),
+        rbac::user_scoped_major_ids(user),
+        AcademicYear::query().filter(AcademicYear::is_active.eq(true)).first(),
+        AdmissionWave::query().order_by(AdmissionWave::id.desc()).get(),
+        AdmissionTrack::query().get(),
+        Major::query()
+            .filter(Major::is_active.eq(true))
+            .order_by(Major::sort_order.asc())
+            .order_by(Major::id.asc())
+            .get(),
+    )?;
+
+    let dt_cfg = RegionalDateTimeConfig::from_school(&school);
+    let school_logo_jpeg = if load_pdf_logo {
+        match school.school_logo_pdf_path.as_deref() {
+            Some(path) => match storage::disk("local") {
+                Ok(disk) => disk.get(path).await.ok().map(|b| b.to_vec()),
+                Err(_) => None,
+            },
+            None => None,
+        }
+    } else {
+        None
+    };
+
+    let academic_year_name = active_year
+        .as_ref()
+        .map(|y| y.name.clone())
+        .unwrap_or_else(|| "Aktif".to_owned());
+
     let wave_map: HashMap<u64, String> = waves.iter().map(|w| (w.id, w.name.clone())).collect();
     let wave_label = wave_id
         .and_then(|wid| wave_map.get(&wid).cloned())
         .unwrap_or_else(|| "Semua Gelombang".to_owned());
-
-    let tracks = AdmissionTrack::query().get().await?;
     let track_map: HashMap<u64, String> = tracks.iter().map(|t| (t.id, t.name.clone())).collect();
-
-    let majors = Major::query()
-        .filter(Major::is_active.eq(true))
-        .order_by(Major::sort_order.asc())
-        .order_by(Major::id.asc())
-        .get()
-        .await?;
     let major_map: HashMap<u64, (String, String)> = majors
         .iter()
         .map(|m| (m.id, (m.code.clone(), m.name.clone())))
         .collect();
 
-    let mut regs = Registration::query()
-        .filter(Registration::status.ne("draft"))
-        .order_by(Registration::id.asc())
-        .get()
-        .await?;
-    if let Some(wid) = wave_id {
-        regs.retain(|r| r.wave_id == wid);
-    }
+    let scoped_set: Option<HashSet<u64>> = scoped_majors.as_ref().map(|ids| ids.iter().copied().collect());
+    let visible_majors: Vec<&Major> = majors
+        .iter()
+        .filter(|m| {
+            scoped_set
+                .as_ref()
+                .map(|allowed| allowed.contains(&m.id))
+                .unwrap_or(true)
+        })
+        .collect();
+
+    // Filter wave_id and major scope directly in SQL using indexed columns.
+    let regs = if scoped_majors.as_ref().is_some_and(Vec::is_empty) {
+        Vec::new()
+    } else {
+        let mut reg_query = Registration::query().filter(Registration::status.ne("draft"));
+        if let Some(wid) = wave_id {
+            reg_query = reg_query.filter(Registration::wave_id.eq(wid));
+        }
+        if let Some(ref allowed_majors) = scoped_majors {
+            let major_i64: Vec<i64> = allowed_majors.iter().map(|&id| id as i64).collect();
+            let scoped_subquery = db::table("registration_major_choices")
+                .select(["registration_id"])
+                .filter(col("major_id").is_in(&major_i64));
+            reg_query = reg_query.filter(Registration::id.is_in(scoped_subquery));
+        }
+        reg_query.order_by(Registration::id.asc()).get().await?
+    };
 
     let reg_ids: Vec<u64> = regs.iter().map(|r| r.id).collect();
     let mut choices_by_reg: HashMap<u64, Vec<RegistrationMajorChoice>> = HashMap::new();
     let mut rereg_by_reg: HashMap<u64, Reregistration> = HashMap::new();
 
     if !reg_ids.is_empty() {
-        for ch in RegistrationMajorChoice::query()
-            .filter(RegistrationMajorChoice::registration_id.is_in(&reg_ids))
-            .order_by(RegistrationMajorChoice::priority.asc())
-            .get()
-            .await?
-        {
+        let (all_choices, all_reregs) = tokio::try_join!(
+            RegistrationMajorChoice::query()
+                .filter(RegistrationMajorChoice::registration_id.is_in(&reg_ids))
+                .order_by(RegistrationMajorChoice::priority.asc())
+                .get(),
+            Reregistration::query()
+                .filter(Reregistration::registration_id.is_in(&reg_ids))
+                .get(),
+        )?;
+
+        for ch in all_choices {
             choices_by_reg.entry(ch.registration_id).or_default().push(ch);
         }
-
-        for rr in Reregistration::query()
-            .filter(Reregistration::registration_id.is_in(&reg_ids))
-            .get()
-            .await?
-        {
+        for rr in all_reregs {
             rereg_by_reg.insert(rr.registration_id, rr);
         }
     }
@@ -137,7 +330,7 @@ async fn compile_report_dataset(wave_id: Option<u64>) -> laravel::Result<Compile
     let mut total_reregistered = 0_u64;
 
     let mut excel_applicants = Vec::with_capacity(regs.len());
-    let mut reg_lookup: HashMap<u64, (String, String)> = HashMap::new();
+    let mut reg_lookup: HashMap<u64, (String, String)> = HashMap::with_capacity(regs.len());
 
     for reg in &regs {
         let reg_num = reg
@@ -208,40 +401,21 @@ async fn compile_report_dataset(wave_id: Option<u64>) -> laravel::Result<Compile
         });
     }
 
-    let mut major_rows = Vec::with_capacity(majors.len());
-    let mut major_props = Vec::with_capacity(majors.len());
+    let mut major_rows = Vec::with_capacity(visible_majors.len());
     let mut total_quota = 0_i64;
-
-    for m in &majors {
+    for m in &visible_majors {
         total_quota += m.total_quota.max(0) as i64;
-        let app_cnt = applicants_per_major.get(&m.id).copied().unwrap_or(0);
-        let ver_cnt = verified_per_major.get(&m.id).copied().unwrap_or(0);
-        let acc_cnt = accepted_per_major.get(&m.id).copied().unwrap_or(0);
-        let rr_cnt = rereg_per_major.get(&m.id).copied().unwrap_or(0);
-
         major_rows.push(CommitteeRecapMajorRow {
             code: m.code.clone(),
             name: m.name.clone(),
             quota: m.total_quota,
-            total_applicants: app_cnt,
-            verified: ver_cnt,
-            accepted: acc_cnt,
-            reregistered: rr_cnt,
-        });
-
-        major_props.push(MajorRecapProp {
-            id: m.id,
-            code: m.code.clone(),
-            name: m.name.clone(),
-            quota: m.total_quota,
-            total_applicants: app_cnt,
-            verified: ver_cnt,
-            accepted: acc_cnt,
-            reregistered: rr_cnt,
+            total_applicants: applicants_per_major.get(&m.id).copied().unwrap_or(0),
+            verified: verified_per_major.get(&m.id).copied().unwrap_or(0),
+            accepted: accepted_per_major.get(&m.id).copied().unwrap_or(0),
+            reregistered: rereg_per_major.get(&m.id).copied().unwrap_or(0),
         });
     }
 
-    // Latest selection run rows for Sheet 3
     let latest_run = if let Some(wid) = wave_id {
         SelectionRun::query()
             .filter(SelectionRun::wave_id.eq(wid))
@@ -254,12 +428,27 @@ async fn compile_report_dataset(wave_id: Option<u64>) -> laravel::Result<Compile
 
     let mut excel_selections = Vec::new();
     if let Some(run) = latest_run {
-        let sel_results = SelectionResult::query()
-            .filter(SelectionResult::selection_run_id.eq(run.id))
-            .order_by(SelectionResult::track_id.asc())
-            .order_by(SelectionResult::rank_position.asc())
-            .get()
-            .await?;
+        let sel_results = if scoped_majors.is_some() {
+            if reg_ids.is_empty() {
+                Vec::new()
+            } else {
+                SelectionResult::query()
+                    .filter(
+                        SelectionResult::selection_run_id.eq(run.id) & SelectionResult::registration_id.is_in(&reg_ids),
+                    )
+                    .order_by(SelectionResult::track_id.asc())
+                    .order_by(SelectionResult::rank_position.asc())
+                    .get()
+                    .await?
+            }
+        } else {
+            SelectionResult::query()
+                .filter(SelectionResult::selection_run_id.eq(run.id))
+                .order_by(SelectionResult::track_id.asc())
+                .order_by(SelectionResult::rank_position.asc())
+                .get()
+                .await?
+        };
 
         for sr in sel_results {
             let (reg_num, full_name) = reg_lookup
@@ -302,24 +491,28 @@ async fn compile_report_dataset(wave_id: Option<u64>) -> laravel::Result<Compile
             total_quota,
         },
         major_rows,
-        major_props,
         excel_applicants,
         excel_selections,
     })
 }
 
-pub async fn index(Query(filter): Query<ReportFilterQuery>) -> laravel::Result<Page> {
-    let waves = AdmissionWave::query().order_by(AdmissionWave::id.desc()).get().await?;
-    let dataset = compile_report_dataset(filter.wave_id).await?;
+pub async fn index(
+    Authenticated(user): Authenticated<User>,
+    Query(filter): Query<ReportFilterQuery>,
+) -> laravel::Result<Page> {
+    let (waves, summary_data) = tokio::try_join!(
+        AdmissionWave::query().order_by(AdmissionWave::id.desc()).get(),
+        compile_report_summary(&user, filter.wave_id),
+    )?;
 
     Ok(inertia::render(
         "Admin/Reports/Index",
         props! {
             waves => waves,
             selectedWaveId => filter.wave_id,
-            academicYearName => dataset.academic_year_name,
-            summary => dataset.summary,
-            majors => dataset.major_props,
+            academicYearName => summary_data.academic_year_name,
+            summary => summary_data.summary,
+            majors => summary_data.major_props,
         },
     ))
 }
@@ -329,7 +522,7 @@ pub async fn export_xlsx(
     Query(filter): Query<ReportFilterQuery>,
     request: Request,
 ) -> laravel::Result<Response> {
-    let dataset = compile_report_dataset(filter.wave_id).await?;
+    let dataset = compile_report_dataset(&user, filter.wave_id, false).await?;
     let bytes = generate_spmb_workbook_xlsx(
         &dataset.excel_applicants,
         &dataset.major_rows,
@@ -366,7 +559,7 @@ pub async fn export_recap_pdf(
     Query(filter): Query<ReportFilterQuery>,
     request: Request,
 ) -> laravel::Result<Response> {
-    let dataset = compile_report_dataset(filter.wave_id).await?;
+    let dataset = compile_report_dataset(&user, filter.wave_id, true).await?;
     let generated_at = datetime::format_now_long(&dataset.dt_cfg);
     let bytes = generate_committee_recap_pdf(
         &dataset.school_name,

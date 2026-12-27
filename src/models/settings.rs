@@ -143,6 +143,15 @@ fn default_login_identifier_placeholder() -> String {
     "Contoh: 081234567890 atau 10 digit NISN".to_owned()
 }
 
+impl FormConfig {
+    /// Returns a sanitized copy safe to share with non-admin applicants (hides internal WA whitelists).
+    pub fn public_sanitized(&self) -> Self {
+        let mut copy = self.clone();
+        copy.unlimited_wa_phones.clear();
+        copy
+    }
+}
+
 impl Default for FormConfig {
     fn default() -> Self {
         Self {
@@ -532,7 +541,41 @@ pub struct SchoolSetting {
     pub updated_at: Timestamp,
 }
 
+/// Safe subset of `SchoolSetting` intended for public pages, applicant portal, and non-settings admin views.
+/// Explicitly excludes internal gateway URLs (`openwa_base_url`), committee alert phone/group configs,
+/// private WA whitelists, and admin auth feature flags.
+#[derive(Clone, Debug, Serialize)]
+pub struct PublicSchoolDetail {
+    pub app_name: String,
+    pub school_name: String,
+    pub school_level: String,
+    pub npsn: Option<String>,
+    pub address: Option<String>,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub website: Option<String>,
+    pub payment_module_enabled: bool,
+    pub school_logo_url: Option<String>,
+    pub app_logo_url: Option<String>,
+}
+
 impl SchoolSetting {
+    pub fn public_detail(&self) -> PublicSchoolDetail {
+        PublicSchoolDetail {
+            app_name: self.app_name.clone(),
+            school_name: self.school_name.clone(),
+            school_level: self.school_level.clone(),
+            npsn: self.npsn.clone(),
+            address: self.address.clone(),
+            phone: self.phone.clone(),
+            email: self.email.clone(),
+            website: self.website.clone(),
+            payment_module_enabled: self.payment_module_enabled,
+            school_logo_url: self.school_logo_url(),
+            app_logo_url: self.app_logo_url(),
+        }
+    }
+
     pub fn effective_form_config(&self) -> FormConfig {
         self.form_config_json.clone().unwrap_or_default()
     }

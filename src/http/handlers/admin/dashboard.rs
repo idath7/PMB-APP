@@ -1,14 +1,22 @@
 use std::collections::{HashMap, HashSet};
 
 use laravel::auth::Authenticated;
+use laravel::db;
 use laravel::inertia::{self, Page, props};
+use laravel::prelude::*;
+use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::actions::rbac;
-use crate::models::{
-    AcademicYear, AdmissionTrack, AdmissionWave, Major, Registration, RegistrationMajorChoice, Reregistration,
-    SchoolSetting, User,
-};
+use crate::models::{AcademicYear, AdmissionTrack, AdmissionWave, Major, SchoolSetting, User};
+
+#[laravel::query]
+pub struct DashboardQuery {
+    /// Flexible view scope: `active_year` (default — seluruh gelombang pada tahun ajaran aktif),
+    /// `all` (semua tahun ajaran), atau `wave` (filter gelombang tertentu via `wave_id`).
+    pub scope: Option<String>,
+    pub wave_id: Option<u64>,
+}
 
 #[derive(Serialize)]
 struct DashboardStats {
@@ -55,48 +63,142 @@ struct RecentRegistrationItem {
     submitted_at: Option<String>,
 }
 
+#[derive(Serialize)]
+struct WaveFilterOption {
+    id: u64,
+    name: String,
+    academic_year_name: String,
+    status: String,
+}
+
+#[derive(Debug, Default, db::FromRow)]
+struct KpiAggRow {
+    total_applicants: i64,
+    pending_verifications: i64,
+    verified_applicants: i64,
+    accepted_applicants: i64,
+    reregistered_applicants: i64,
+}
+
+#[derive(Debug, db::FromRow)]
+struct TrackAggRow {
+    track_id: i64,
+    applicants_count: i64,
+}
+
+#[derive(Debug, db::FromRow)]
+struct MajorApplicantAggRow {
+    major_id: i64,
+    applicants_count: i64,
+    verified_count: i64,
+}
+
+#[derive(Debug, db::FromRow)]
+struct MajorReregAggRow {
+    major_id: i64,
+    accepted_count: i64,
+    reregistered_count: i64,
+}
+
+#[derive(Debug, db::FromRow)]
+struct RecentRegRow {
+    id: i64,
+    registration_number: Option<String>,
+    full_name: String,
+    previous_school_name: Option<String>,
+    track_id: i64,
+    primary_major_id: Option<i64>,
+    status: String,
+    submitted_at: Option<Timestamp>,
+}
+
 #[laravel::auth::page(home)]
-pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
-    let school = SchoolSetting::current().await?;
-    let scoped_majors = rbac::user_scoped_major_ids(&user).await?;
-    let scoped_set: Option<HashSet<u64>> = scoped_majors.as_ref().map(|ids| ids.iter().copied().collect());
-
-    let active_year = AcademicYear::query()
-        .filter(AcademicYear::is_active.eq(true))
-        .first()
-        .await?;
-
-    let waves = if let Some(ref year) = active_year {
+pub async fn index(
+    Authenticated(user): Authenticated<User>,
+    Query(query): Query<DashboardQuery>,
+) -> laravel::Result<Page> {
+    let (school, scoped_majors, active_year, all_years, all_waves, majors) = tokio::try_join!(
+        SchoolSetting::current(),
+        rbac::user_scoped_major_ids(&user),
+        AcademicYear::query().filter(AcademicYear::is_active.eq(true)).first(),
+        AcademicYear::query().order_by(AcademicYear::id.desc()).get(),
         AdmissionWave::query()
-            .filter(AdmissionWave::academic_year_id.eq(year.id))
-            .order_by(AdmissionWave::registration_start_date.asc())
-            .get()
-            .await?
-    } else {
-        AdmissionWave::query()
+            .order_by(AdmissionWave::registration_start_date.desc())
             .order_by(AdmissionWave::id.desc())
-            .limit(4)
-            .get()
-            .await?
+            .get(),
+        Major::query()
+            .filter(Major::is_active.eq(true))
+            .order_by(Major::sort_order.asc())
+            .order_by(Major::id.asc())
+            .get(),
+    )?;
+
+    let scoped_set: Option<HashSet<u64>> = scoped_majors.as_ref().map(|ids| ids.iter().copied().collect());
+    let year_names: HashMap<u64, String> = all_years.iter().map(|y| (y.id, y.name.clone())).collect();
+
+    let active_year_waves: Vec<AdmissionWave> = if let Some(ref year) = active_year {
+        all_waves
+            .iter()
+            .filter(|w| w.academic_year_id == year.id)
+            .cloned()
+            .collect()
+    } else {
+        all_waves.iter().take(4).cloned().collect()
     };
 
-    let majors = Major::query()
-        .filter(Major::is_active.eq(true))
-        .order_by(Major::sort_order.asc())
-        .order_by(Major::id.asc())
-        .get()
-        .await?;
+    // Resolve flexible filter scope:
+    // - wave_id=<id> -> specific wave
+    // - scope=all -> seluruh tahun ajaran (tanpa pembatasan gelombang)
+    // - default (active_year) -> seluruh gelombang di tahun ajaran aktif (jika ada)
+    let matched_wave = query.wave_id.and_then(|wid| all_waves.iter().find(|w| w.id == wid));
+    let requested_scope = query.scope.as_deref().map(str::trim).unwrap_or("active_year");
 
-    let tracks = if let Some(ref year) = active_year {
+    let (active_scope, selected_wave_id, filter_wave_ids, scope_label): (
+        String,
+        Option<u64>,
+        Option<Vec<i64>>,
+        String,
+    ) = if let Some(wave) = matched_wave {
+        let yr = year_names.get(&wave.academic_year_id).cloned().unwrap_or_default();
+        let label = if yr.is_empty() {
+            wave.name.clone()
+        } else {
+            format!("{} ({yr})", wave.name)
+        };
+        ("wave".to_owned(), Some(wave.id), Some(vec![wave.id as i64]), label)
+    } else if requested_scope == "all" {
+        ("all".to_owned(), None, None, "Semua Tahun Ajaran".to_owned())
+    } else if let Some(ref year) = active_year {
+        let ids: Vec<i64> = active_year_waves.iter().map(|w| w.id as i64).collect();
+        (
+            "active_year".to_owned(),
+            None,
+            Some(ids),
+            format!("Tahun Ajaran Aktif ({})", year.name),
+        )
+    } else {
+        ("all".to_owned(), None, None, "Semua Tahun Ajaran".to_owned())
+    };
+
+    let tracks = if active_scope == "all" {
+        AdmissionTrack::query()
+            .filter(AdmissionTrack::is_active.eq(true))
+            .order_by(AdmissionTrack::sort_order.asc())
+            .order_by(AdmissionTrack::id.asc())
+            .get()
+            .await?
+    } else if let Some(ref year) = active_year {
         AdmissionTrack::query()
             .filter(AdmissionTrack::academic_year_id.eq(year.id) & AdmissionTrack::is_active.eq(true))
             .order_by(AdmissionTrack::sort_order.asc())
+            .order_by(AdmissionTrack::id.asc())
             .get()
             .await?
     } else {
         AdmissionTrack::query()
             .filter(AdmissionTrack::is_active.eq(true))
             .order_by(AdmissionTrack::sort_order.asc())
+            .order_by(AdmissionTrack::id.asc())
             .get()
             .await?
     };
@@ -107,120 +209,155 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
         .collect();
     let track_map: HashMap<u64, String> = tracks.iter().map(|t| (t.id, t.name.clone())).collect();
 
-    let all_regs = Registration::query()
-        .filter(Registration::status.ne("draft"))
-        .order_by(Registration::submitted_at.desc())
-        .order_by(Registration::id.desc())
-        .get()
-        .await?;
+    // Pure PostgreSQL 19 SQL Aggregation — O(1) Rust RAM even for 100k+ registrations across all years.
+    let empty_wave_scope = filter_wave_ids.as_ref().is_some_and(Vec::is_empty);
+    let empty_major_scope = scoped_majors.as_ref().is_some_and(Vec::is_empty);
 
-    let reg_ids: Vec<u64> = all_regs.iter().map(|r| r.id).collect();
-    let mut choices_by_reg: HashMap<u64, Vec<RegistrationMajorChoice>> = HashMap::new();
-    let mut rereg_by_reg: HashMap<u64, Reregistration> = HashMap::new();
+    let (kpi, track_rows, major_app_rows, major_rereg_rows, recent_rows) = if empty_wave_scope || empty_major_scope {
+        (KpiAggRow::default(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
+    } else {
+        let no_wave_filter = filter_wave_ids.is_none();
+        let wave_ids = filter_wave_ids.unwrap_or_else(|| vec![-1_i64]);
+        let no_major_filter = scoped_majors.is_none();
+        let major_ids: Vec<i64> = scoped_majors
+            .as_ref()
+            .map(|ids| ids.iter().map(|&id| id as i64).collect())
+            .unwrap_or_else(|| vec![-1_i64]);
 
-    if !reg_ids.is_empty() {
-        for ch in RegistrationMajorChoice::query()
-            .filter(RegistrationMajorChoice::registration_id.is_in(&reg_ids))
-            .order_by(RegistrationMajorChoice::priority.asc())
-            .get()
-            .await?
-        {
-            choices_by_reg.entry(ch.registration_id).or_default().push(ch);
-        }
+        let kpi_fut = db::query!(
+            "SELECT
+                COUNT(*)::bigint AS total_applicants,
+                COUNT(*) FILTER (WHERE r.status IN ('submitted', 'under_review', 'revision_required', 'pending_payment'))::bigint AS pending_verifications,
+                COUNT(*) FILTER (WHERE r.status IN ('verified', 'accepted', 'reregistered'))::bigint AS verified_applicants,
+                COUNT(*) FILTER (WHERE r.status IN ('accepted', 'reregistered'))::bigint AS accepted_applicants,
+                COUNT(*) FILTER (WHERE r.status = 'reregistered')::bigint AS reregistered_applicants
+            FROM registrations r
+            WHERE r.status <> 'draft'
+              AND ({no_wave_filter} OR r.wave_id IN ({...wave_ids}))
+              AND ({no_major_filter} OR EXISTS (
+                  SELECT 1 FROM registration_major_choices sc
+                  WHERE sc.registration_id = r.id AND sc.major_id IN ({...major_ids})
+              ))"
+        )
+        .select_one_as::<KpiAggRow>();
 
-        for rr in Reregistration::query()
-            .filter(Reregistration::registration_id.is_in(&reg_ids))
-            .get()
-            .await?
-        {
-            rereg_by_reg.insert(rr.registration_id, rr);
-        }
-    }
+        let track_fut = db::query!(
+            "SELECT r.track_id::bigint AS track_id, COUNT(*)::bigint AS applicants_count
+            FROM registrations r
+            WHERE r.status <> 'draft'
+              AND ({no_wave_filter} OR r.wave_id IN ({...wave_ids}))
+              AND ({no_major_filter} OR EXISTS (
+                  SELECT 1 FROM registration_major_choices sc
+                  WHERE sc.registration_id = r.id AND sc.major_id IN ({...major_ids})
+              ))
+            GROUP BY r.track_id"
+        )
+        .select_as::<TrackAggRow>();
 
+        let major_app_fut = db::query!(
+            "SELECT
+                c.major_id::bigint AS major_id,
+                COUNT(*)::bigint AS applicants_count,
+                COUNT(*) FILTER (WHERE r.status IN ('verified', 'accepted', 'reregistered'))::bigint AS verified_count
+            FROM registrations r
+            JOIN registration_major_choices c ON c.registration_id = r.id AND c.priority = 1
+            WHERE r.status <> 'draft'
+              AND ({no_wave_filter} OR r.wave_id IN ({...wave_ids}))
+              AND ({no_major_filter} OR EXISTS (
+                  SELECT 1 FROM registration_major_choices sc
+                  WHERE sc.registration_id = r.id AND sc.major_id IN ({...major_ids})
+              ))
+            GROUP BY c.major_id"
+        )
+        .select_as::<MajorApplicantAggRow>();
+
+        let major_rereg_fut = db::query!(
+            "SELECT
+                rr.accepted_major_id::bigint AS major_id,
+                COUNT(*) FILTER (WHERE r.status IN ('accepted', 'reregistered'))::bigint AS accepted_count,
+                COUNT(*) FILTER (WHERE r.status = 'reregistered')::bigint AS reregistered_count
+            FROM registrations r
+            JOIN reregistrations rr ON rr.registration_id = r.id
+            WHERE r.status <> 'draft'
+              AND ({no_wave_filter} OR r.wave_id IN ({...wave_ids}))
+              AND ({no_major_filter} OR EXISTS (
+                  SELECT 1 FROM registration_major_choices sc
+                  WHERE sc.registration_id = r.id AND sc.major_id IN ({...major_ids})
+              ))
+            GROUP BY rr.accepted_major_id"
+        )
+        .select_as::<MajorReregAggRow>();
+
+        let recent_fut = db::query!(
+            "SELECT
+                r.id::bigint AS id,
+                r.registration_number,
+                r.full_name,
+                r.previous_school_name,
+                r.track_id::bigint AS track_id,
+                pm.major_id::bigint AS primary_major_id,
+                r.status,
+                r.submitted_at
+            FROM registrations r
+            LEFT JOIN registration_major_choices pm ON pm.registration_id = r.id AND pm.priority = 1
+            WHERE r.status <> 'draft'
+              AND ({no_wave_filter} OR r.wave_id IN ({...wave_ids}))
+              AND ({no_major_filter} OR EXISTS (
+                  SELECT 1 FROM registration_major_choices sc
+                  WHERE sc.registration_id = r.id AND sc.major_id IN ({...major_ids})
+              ))
+            ORDER BY r.submitted_at DESC NULLS LAST, r.id DESC
+            LIMIT 8"
+        )
+        .select_as::<RecentRegRow>();
+
+        let (kpi_opt, tr, ma, mr, rec) =
+            tokio::try_join!(kpi_fut, track_fut, major_app_fut, major_rereg_fut, recent_fut)?;
+        (kpi_opt.unwrap_or_default(), tr, ma, mr, rec)
+    };
+
+    let applicants_per_track: HashMap<u64, u64> = track_rows
+        .into_iter()
+        .map(|row| (row.track_id as u64, row.applicants_count.max(0) as u64))
+        .collect();
     let mut applicants_per_major: HashMap<u64, u64> = HashMap::new();
     let mut verified_per_major: HashMap<u64, u64> = HashMap::new();
+    for row in major_app_rows {
+        let mid = row.major_id as u64;
+        applicants_per_major.insert(mid, row.applicants_count.max(0) as u64);
+        verified_per_major.insert(mid, row.verified_count.max(0) as u64);
+    }
     let mut accepted_per_major: HashMap<u64, u64> = HashMap::new();
     let mut rereg_per_major: HashMap<u64, u64> = HashMap::new();
-    let mut applicants_per_track: HashMap<u64, u64> = HashMap::new();
+    for row in major_rereg_rows {
+        let mid = row.major_id as u64;
+        accepted_per_major.insert(mid, row.accepted_count.max(0) as u64);
+        rereg_per_major.insert(mid, row.reregistered_count.max(0) as u64);
+    }
 
-    let mut total_applicants = 0_u64;
-    let mut pending_verifications = 0_u64;
-    let mut verified_applicants = 0_u64;
-    let mut accepted_applicants = 0_u64;
-    let mut reregistered_applicants = 0_u64;
-    let mut recent_registrations = Vec::new();
-
-    for reg in &all_regs {
-        let choices = choices_by_reg.get(&reg.id);
-        if let Some(ref allowed) = scoped_set {
-            let in_scope = choices
-                .map(|list| list.iter().any(|c| allowed.contains(&c.major_id)))
-                .unwrap_or(false);
-            if !in_scope {
-                continue;
-            }
-        }
-
-        total_applicants += 1;
-        *applicants_per_track.entry(reg.track_id).or_insert(0) += 1;
-
-        match reg.status.as_str() {
-            "submitted" | "under_review" | "revision_required" | "pending_payment" => {
-                pending_verifications += 1;
-            }
-            "verified" => {
-                verified_applicants += 1;
-            }
-            "accepted" => {
-                verified_applicants += 1;
-                accepted_applicants += 1;
-            }
-            "reregistered" => {
-                verified_applicants += 1;
-                accepted_applicants += 1;
-                reregistered_applicants += 1;
-            }
-            _ => {}
-        }
-
-        let primary_major_id = choices.and_then(|list| list.first()).map(|c| c.major_id);
-        if let Some(mid) = primary_major_id {
-            *applicants_per_major.entry(mid).or_insert(0) += 1;
-            if matches!(reg.status.as_str(), "verified" | "accepted" | "reregistered") {
-                *verified_per_major.entry(mid).or_insert(0) += 1;
-            }
-        }
-
-        if let Some(rr) = rereg_by_reg.get(&reg.id) {
-            if matches!(reg.status.as_str(), "accepted" | "reregistered") {
-                *accepted_per_major.entry(rr.accepted_major_id).or_insert(0) += 1;
-            }
-            if reg.status == "reregistered" {
-                *rereg_per_major.entry(rr.accepted_major_id).or_insert(0) += 1;
-            }
-        }
-
-        if recent_registrations.len() < 8 {
-            let primary_major = primary_major_id
-                .and_then(|mid| major_map.get(&mid))
+    let recent_registrations: Vec<RecentRegistrationItem> = recent_rows
+        .into_iter()
+        .map(|reg| {
+            let primary_major = reg
+                .primary_major_id
+                .and_then(|mid| major_map.get(&(mid as u64)))
                 .map(|(code, name)| format!("{code} — {name}"))
                 .unwrap_or_else(|| "—".to_owned());
-
-            recent_registrations.push(RecentRegistrationItem {
-                id: reg.id,
-                registration_number: reg
-                    .registration_number
-                    .clone()
-                    .unwrap_or_else(|| format!("#{}", reg.id)),
-                full_name: reg.full_name.clone(),
-                previous_school_name: reg.previous_school_name.clone(),
-                track_name: track_map.get(&reg.track_id).cloned().unwrap_or_else(|| "—".to_owned()),
+            RecentRegistrationItem {
+                id: reg.id as u64,
+                registration_number: reg.registration_number.unwrap_or_else(|| format!("#{}", reg.id)),
+                full_name: reg.full_name,
+                previous_school_name: reg.previous_school_name,
+                track_name: track_map
+                    .get(&(reg.track_id as u64))
+                    .cloned()
+                    .unwrap_or_else(|| "—".to_owned()),
                 primary_major,
-                status: reg.status.clone(),
+                status: reg.status,
                 submitted_at: reg.submitted_at.map(|t| t.to_string()),
-            });
-        }
-    }
+            }
+        })
+        .collect();
 
     let visible_majors: Vec<&Major> = majors
         .iter()
@@ -233,6 +370,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
         .collect();
 
     let total_quota: u64 = visible_majors.iter().map(|m| m.total_quota.max(0) as u64).sum();
+    let accepted_applicants = kpi.accepted_applicants.max(0) as u64;
 
     let major_breakdown: Vec<MajorBreakdownItem> = visible_majors
         .iter()
@@ -259,27 +397,41 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
         .collect();
 
     let stats = DashboardStats {
-        total_applicants,
-        pending_verifications,
-        verified_applicants,
+        total_applicants: kpi.total_applicants.max(0) as u64,
+        pending_verifications: kpi.pending_verifications.max(0) as u64,
+        verified_applicants: kpi.verified_applicants.max(0) as u64,
         accepted_applicants,
-        reregistered_applicants,
+        reregistered_applicants: kpi.reregistered_applicants.max(0) as u64,
         total_quota,
         remaining_quota: total_quota.saturating_sub(accepted_applicants),
         total_majors: visible_majors.len() as u64,
         total_tracks: tracks.len() as u64,
     };
 
+    let available_waves: Vec<WaveFilterOption> = all_waves
+        .iter()
+        .map(|w| WaveFilterOption {
+            id: w.id,
+            name: w.name.clone(),
+            academic_year_name: year_names.get(&w.academic_year_id).cloned().unwrap_or_default(),
+            status: w.status.clone(),
+        })
+        .collect();
+
     Ok(inertia::render(
         "Admin/Dashboard",
         props! {
             stats => stats,
             activeYear => active_year,
-            waves => waves,
+            waves => active_year_waves,
+            availableWaves => available_waves,
+            activeScope => active_scope,
+            selectedWaveId => selected_wave_id,
+            scopeLabel => scope_label,
             majorBreakdown => major_breakdown,
             trackBreakdown => track_breakdown,
             recentRegistrations => recent_registrations,
-            schoolDetail => school,
+            schoolDetail => school.public_detail(),
             updatedAt => laravel::now().to_string(),
         },
     ))

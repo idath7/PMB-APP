@@ -88,17 +88,21 @@ impl inertia::Middleware for HandleInertiaRequests {
 
         let (auth_prop, theme_prop, last_view_url, notifications_summary) = if let Some(user) = user {
             let is_admin = user.is_admin_panel_user();
-            let (roles, permissions) = if is_admin {
-                (rbac::user_roles(user.id).await?, rbac::user_permissions(&user).await?)
-            } else {
-                (Vec::new(), Vec::new())
-            };
             let audience = if is_admin { AUDIENCE_ADMIN } else { AUDIENCE_APPLICANT };
-            let unread_count = in_app_notifications::unread_count(user.id, audience).await.unwrap_or(0);
-            let pref = UserPreference::query()
+
+            let rbac_fut = async {
+                if is_admin {
+                    rbac::user_roles_and_permissions(&user).await
+                } else {
+                    Ok((Vec::new(), Vec::new()))
+                }
+            };
+            let unread_fut = async { Ok(in_app_notifications::unread_count(user.id, audience).await.unwrap_or(0)) };
+            let pref_fut = UserPreference::query()
                 .filter(UserPreference::user_id.eq(user.id))
-                .first()
-                .await?;
+                .first();
+
+            let ((roles, permissions), unread_count, pref) = tokio::try_join!(rbac_fut, unread_fut, pref_fut)?;
 
             let last_url = pref
                 .as_ref()

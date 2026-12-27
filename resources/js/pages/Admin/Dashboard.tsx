@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { BarElement, CategoryScale, Chart as ChartJS, Legend, LinearScale, Tooltip } from 'chart.js';
 import {
     ArrowRight,
@@ -9,10 +9,13 @@ import {
     LayoutDashboard,
     UserCheck,
 } from 'lucide-react';
+import { useMemo } from 'react';
 import { Bar } from 'react-chartjs-2';
 import { AdmintyCard } from '../../components/adminty/AdmintyCard';
 import { KpiCard } from '../../components/adminty/KpiCard';
 import { PageHeader } from '../../components/adminty/PageHeader';
+import { CustomSelect } from '../../components/ui/CustomSelect';
+import type { SelectOption } from '../../components/ui/CustomSelect';
 import { usePermission } from '../../hooks/usePermission';
 import { useDateFormat } from '../../lib/datetime';
 
@@ -80,10 +83,21 @@ interface SchoolDetail {
     payment_module_enabled: boolean;
 }
 
+interface WaveFilterOption {
+    id: number;
+    name: string;
+    academic_year_name: string;
+    status: string;
+}
+
 interface DashboardProps {
     stats: DashboardStats;
     activeYear: AcademicYearInfo | null;
     waves: WaveInfo[];
+    availableWaves?: WaveFilterOption[];
+    activeScope?: 'active_year' | 'all' | 'wave';
+    selectedWaveId?: number | null;
+    scopeLabel?: string;
     majorBreakdown: MajorBreakdownItem[];
     trackBreakdown: TrackBreakdownItem[];
     recentRegistrations: RecentRegistrationItem[];
@@ -108,6 +122,10 @@ export default function Dashboard({
     stats,
     activeYear,
     waves,
+    availableWaves = [],
+    activeScope = 'active_year',
+    selectedWaveId = null,
+    scopeLabel,
     majorBreakdown,
     trackBreakdown,
     recentRegistrations,
@@ -116,6 +134,52 @@ export default function Dashboard({
 }: DashboardProps) {
     const { can } = usePermission();
     const { formatTime, formatDateRange } = useDateFormat();
+
+    const scopeValue =
+        activeScope === 'wave' && selectedWaveId
+            ? `wave:${selectedWaveId}`
+            : activeScope === 'all'
+              ? 'all'
+              : 'active_year';
+
+    const scopeOptions = useMemo<SelectOption[]>(() => {
+        const opts: SelectOption[] = [];
+        if (activeYear) {
+            opts.push({
+                value: 'active_year',
+                label: `Tahun Ajaran Aktif (${activeYear.name})`,
+                description: 'Gabungan seluruh gelombang pada tahun aktif',
+            });
+        }
+        opts.push({
+            value: 'all',
+            label: 'Semua Tahun Ajaran',
+            description: 'Tampilkan seluruh data lintas tahun ajaran',
+        });
+        for (const w of availableWaves) {
+            opts.push({
+                value: `wave:${w.id}`,
+                label: w.academic_year_name ? `${w.name} (${w.academic_year_name})` : w.name,
+                description: w.status === 'open' ? 'Gelombang sedang dibuka' : 'Filter khusus gelombang ini',
+            });
+        }
+        return opts;
+    }, [activeYear, availableWaves]);
+
+    function handleScopeChange(nextValue: string) {
+        if (nextValue === 'all') {
+            router.get('/admin', { scope: 'all' }, { preserveState: true, preserveScroll: true, replace: true });
+            return;
+        }
+        if (nextValue.startsWith('wave:')) {
+            const wid = Number(nextValue.slice(5));
+            if (Number.isFinite(wid) && wid > 0) {
+                router.get('/admin', { wave_id: wid }, { preserveState: true, preserveScroll: true, replace: true });
+                return;
+            }
+        }
+        router.get('/admin', {}, { preserveState: true, preserveScroll: true, replace: true });
+    }
 
     const shortTime = formatTime(updatedAt, updatedAt.slice(11, 16));
     const quotaFillPercent =
@@ -195,10 +259,23 @@ export default function Dashboard({
             <Head title={`Dashboard — ${schoolDetail.school_name}`} />
             <PageHeader
                 title="Dashboard Penerimaan Murid Baru"
-                description={`${schoolDetail.school_name}${activeYear ? ` · Tahun Ajaran ${activeYear.name}` : ''}`}
+                description={`${schoolDetail.school_name}${scopeLabel ? ` · ${scopeLabel}` : activeYear ? ` · Tahun Ajaran ${activeYear.name}` : ''}`}
                 icon={<LayoutDashboard className="h-6 w-6" />}
                 iconBgClass="bg-[#01a9ac]"
                 breadcrumbs={[{ label: 'Dashboard' }]}
+                actions={
+                    <div className="w-full sm:w-[270px]">
+                        <CustomSelect
+                            id="dashboard-scope-filter"
+                            size="sm"
+                            value={scopeValue}
+                            onChange={handleScopeChange}
+                            options={scopeOptions}
+                            ariaLabel="Cakupan data dashboard"
+                            searchable={scopeOptions.length > 6}
+                        />
+                    </div>
+                }
             />
 
             {/* Row 1: 4 Signature Gradient KPI Cards — Fokus Data Calon Murid */}
