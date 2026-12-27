@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+            html[data-theme="light"] { color-scheme: light; }
+            html[data-theme="dark"] { color-scheme: dark; }
+            html[data-theme="light"], html[data-theme="light"] body { background-color: #f6f7fb; color: #353c4e; }
+            html[data-theme="dark"], html[data-theme="dark"] body { background-color: #222b3b; color: #f1f5f9; }
+            body { margin: 0; }
+
+            /* Adminty v3.6.0 Preloader (.theme-loader / .ball-scale) — painted at 0ms for zero-blink reload */
+            #spmb-theme-loader {
+                position: fixed;
+                inset: 0;
+                z-index: 999999;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                background-color: #ffffff;
+                opacity: 1;
+                visibility: visible;
+                transition: opacity 480ms cubic-bezier(0.4, 0, 0.2, 1), visibility 480ms cubic-bezier(0.4, 0, 0.2, 1);
+            }
+            html[data-theme="dark"] #spmb-theme-loader {
+                background-color: #222b3b;
+            }
+            #spmb-theme-loader.is-hidden {
+                opacity: 0;
+                visibility: hidden;
+                pointer-events: none;
+            }
+            #spmb-theme-loader .ball-scale {
+                width: 50px;
+                height: 50px;
+                position: relative;
+            }
+            #spmb-theme-loader .ball-scale .contain {
+                width: 100%;
+                height: 100%;
+            }
+            #spmb-theme-loader .ball-scale .ring {
+                box-sizing: border-box;
+                width: 100%;
+                height: 100%;
+                border-radius: 50%;
+                padding: 10px;
+                border: 3px solid transparent;
+                border-left-color: #01a9ac;
+                border-right-color: #01a9ac;
+                animation: spmb-adminty-rotate 1.5s ease-in-out infinite;
+            }
+            #spmb-theme-loader .ball-scale .ring .frame {
+                box-sizing: border-box;
+                width: 100%;
+                height: 100%;
+                border-radius: 50%;
+                border: 3px solid transparent;
+                border-left-color: #0ac282;
+                border-right-color: #0ac282;
+                animation: spmb-adminty-rotate 1.5s ease-in-out infinite;
+            }
+            @keyframes spmb-adminty-rotate {
+                100% {
+                    transform: rotate(360deg);
+                }
+            }
+
+            /* Keep Inertia mount root smoothly hidden until hydrated so reload never blinks */
+            html.spmb-booting #app {
+                opacity: 0;
+            }
+            #app {
+                opacity: 1;
+                transition: opacity 280ms cubic-bezier(0.16, 1, 0.3, 1);
+            }
+            @media (prefers-reduced-motion: reduce) {
+                #spmb-theme-loader,
+                #app {
+                    transition: none !important;
+                }
+                #spmb-theme-loader .ring,
+                #spmb-theme-loader .frame {
+                    animation: none !important;
+                }
+            }
+        </style>
+        <script>
+            (function () {
+                var root = document.documentElement;
+                root.classList.add('spmb-booting');
+                try {
+                    var raw = localStorage.getItem('spmb_adminty_theme');
+                    var cfg = raw ? JSON.parse(raw) : { mode: 'light', forceMode: true };
+                    var resolved = 'light';
+                    if (cfg.forceMode === false && cfg.mode === 'system') {
+                        resolved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+                    } else {
+                        resolved = cfg.mode === 'dark' ? 'dark' : 'light';
+                    }
+                    root.setAttribute('data-theme', resolved);
+                    root.setAttribute('data-theme-forced', cfg.forceMode === false ? 'false' : 'true');
+                    if (cfg.activeAccent && typeof cfg.activeAccent === 'string' && cfg.activeAccent.charAt(0) === '#') {
+                        root.style.setProperty('--color-adminty-active', cfg.activeAccent);
+                    }
+                    if (resolved === 'dark') {
+                        root.classList.add('dark');
+                    } else {
+                        root.classList.remove('dark');
+                    }
+                } catch (e) {
+                    root.setAttribute('data-theme', 'light');
+                    root.classList.remove('dark');
+                }
+                /* Failsafe so loader never gets stuck if script errors occur */
+                window.__spmbHidePreloader = function () {
+                    root.classList.remove('spmb-booting');
+                    var loader = document.getElementById('spmb-theme-loader');
+                    if (!loader || loader.dataset.hiding === '1') return;
+                    loader.dataset.hiding = '1';
+                    loader.classList.add('is-hidden');
+                    window.setTimeout(function () {
+                        if (loader && loader.parentNode) {
+                            loader.parentNode.removeChild(loader);
+                        }
+                    }, 520);
+                };
+                window.setTimeout(window.__spmbHidePreloader, 2500);
+            })();
+        </script>
+
+        {{ vite_react_refresh() }}
+        {{ vite("resources/js/app.tsx", "resources/js/pages/" ~ page.component ~ ".tsx") }}
+        {{ inertia_head }}
+    </head>
+    <body class="antialiased">
+        <div id="spmb-theme-loader" class="theme-loader" role="status" aria-label="Memuat halaman">
+            <div class="ball-scale">
+                <div class="contain">
+                    <div class="ring"><div class="frame"></div></div>
+                </div>
+            </div>
+        </div>
+        {{ inertia }}
+    </body>
+</html>

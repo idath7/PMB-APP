@@ -1,0 +1,496 @@
+@import '@fontsource/open-sans/latin-400.css';
+@import '@fontsource/open-sans/latin-500.css';
+@import '@fontsource/open-sans/latin-600.css';
+@import '@fontsource/open-sans/latin-700.css';
+@import '@fontsource/open-sans/latin-800.css';
+@import '@fontsource/plus-jakarta-sans/latin-400.css';
+@import '@fontsource/plus-jakarta-sans/latin-500.css';
+@import '@fontsource/plus-jakarta-sans/latin-600.css';
+@import '@fontsource/plus-jakarta-sans/latin-700.css';
+@import '@fontsource/plus-jakarta-sans/latin-800.css';
+@import '@fontsource/poppins/latin-400.css';
+@import '@fontsource/poppins/latin-500.css';
+@import '@fontsource/poppins/latin-600.css';
+@import '@fontsource/poppins/latin-700.css';
+@import '@fontsource/poppins/latin-800.css';
+@import '@fontsource/inter/latin-400.css';
+@import '@fontsource/inter/latin-500.css';
+@import '@fontsource/inter/latin-600.css';
+@import '@fontsource/inter/latin-700.css';
+@import '@fontsource/inter/latin-800.css';
+@import '@fontsource/montserrat/latin-400.css';
+@import '@fontsource/montserrat/latin-500.css';
+@import '@fontsource/montserrat/latin-600.css';
+@import '@fontsource/montserrat/latin-700.css';
+@import '@fontsource/montserrat/latin-800.css';
+@import '@fontsource/nunito/latin-400.css';
+@import '@fontsource/nunito/latin-500.css';
+@import '@fontsource/nunito/latin-600.css';
+@import '@fontsource/nunito/latin-700.css';
+@import '@fontsource/nunito/latin-800.css';
+@import '@fontsource/roboto/latin-400.css';
+@import '@fontsource/roboto/latin-500.css';
+@import '@fontsource/roboto/latin-600.css';
+@import '@fontsource/roboto/latin-700.css';
+@import '@fontsource/roboto/latin-800.css';
+@import '@fontsource/merriweather/latin-400.css';
+@import '@fontsource/merriweather/latin-500.css';
+@import '@fontsource/merriweather/latin-600.css';
+@import '@fontsource/merriweather/latin-700.css';
+@import '@fontsource/merriweather/latin-800.css';
+@import 'tailwindcss';
+
+/* Force class/data-theme based Dark Mode — NEVER automatically bound to device OS prefers-color-scheme */
+@custom-variant dark (&:where(.dark, .dark *, [data-theme='dark'], [data-theme='dark'] *));
+
+@source '../js';
+
+@source not '../../src';
+@source not '../../storage';
+@source not '../../target';
+
+@theme {
+    --font-sans: 'Open Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+    /* Adminty v3.6.0 Semantic Brand Tokens */
+    --color-adminty-primary: #01a9ac;
+    --color-adminty-primary-light: #01dbdf;
+    --color-adminty-primary-dark: #016d6f;
+    --color-adminty-warning: #fe9365;
+    --color-adminty-warning-light: #feb798;
+    --color-adminty-warning-dark: #fe6828;
+    --color-adminty-success: #0ac282;
+    --color-adminty-success-light: #0df3a3;
+    --color-adminty-success-dark: #07885b;
+    --color-adminty-danger: #fe5d70;
+    --color-adminty-danger-light: #fe909d;
+    --color-adminty-danger-dark: #fe203a;
+    --color-adminty-info: #2dcee3;
+    --color-adminty-info-light: #5ad9e9;
+    --color-adminty-info-dark: #19a7ba;
+    --color-adminty-inverse: #404e67;
+    --color-adminty-inverse-light: #546686;
+    --color-adminty-inverse-dark: #293141;
+    --color-adminty-active: #fe8a7d;
+}
+
+:root,
+[data-theme='light'] {
+    --surface-body: #f3f3f3;
+    --surface-canvas: #f6f7fb;
+    --surface-card: #ffffff;
+    --surface-card-footer: #ffffff;
+    --surface-navbar: #ffffff;
+    --surface-logo: #404e67;
+    --surface-sidebar: #404e67;
+    --surface-dropdown: #ffffff;
+    --surface-input: #ffffff;
+    --text-primary: #353c4e;
+    --text-heading: #303548;
+    --text-card-title: #505458;
+    --text-muted: #919aa3;
+    --text-navbar: #404e67;
+    --text-sidebar: #dcdcdc;
+    --text-sidebar-icon: #c3c3c3;
+    --text-sidebar-caption: #999999;
+    --border-default: #e0e0e0;
+    --border-input: #cccccc;
+    --border-table: #dee2e6;
+    --shadow-card: 0 1px 20px 0 rgba(69, 90, 100, 0.08);
+    --shadow-navbar: 0 0 11px rgba(0, 0, 0, 0.13);
+    --shadow-dropdown: 0 2px 30px 6px rgba(0, 0, 0, 0.1);
+}
+
+[data-theme='dark'],
+.dark {
+    --surface-body: #1d2533;
+    --surface-canvas: #222b3b;
+    --surface-card: #2e394d;
+    --surface-card-footer: #283244;
+    --surface-navbar: #2a3447;
+    --surface-logo: #252e40;
+    --surface-sidebar: #2f3b50;
+    --surface-dropdown: #334057;
+    --surface-input: #252f40;
+    --text-primary: #f1f5f9;
+    --text-heading: #ffffff;
+    --text-card-title: #f8fafc;
+    --text-muted: #a5b4c9;
+    --text-navbar: #e2e8f0;
+    --text-sidebar: #dcdcdc;
+    --text-sidebar-icon: #b4c0d3;
+    --text-sidebar-caption: #8ea0b8;
+    --border-default: #3d4b66;
+    --border-input: #43526e;
+    --border-table: #3d4b66;
+    --shadow-card: 0 2px 20px 0 rgba(0, 0, 0, 0.28);
+    --shadow-navbar: 0 2px 12px rgba(0, 0, 0, 0.35);
+    --shadow-dropdown: 0 4px 30px 6px rgba(0, 0, 0, 0.35);
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+html,
+body {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+}
+
+/* Smooth Page Entrance & Interactive UI Animations (100% Local CSS) */
+@keyframes spmb-page-enter {
+    from {
+        opacity: 0;
+        transform: translateY(5px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.animate-page-enter {
+    animation: spmb-page-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes spmb-swal-pop {
+    0% {
+        opacity: 0;
+        transform: scale(0.86) translateY(8px);
+    }
+    70% {
+        opacity: 1;
+        transform: scale(1.02) translateY(0);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+@keyframes spmb-swal-check-stroke {
+    from {
+        stroke-dashoffset: 48;
+    }
+    to {
+        stroke-dashoffset: 0;
+    }
+}
+
+@keyframes spmb-swal-ring-pulse {
+    0% {
+        transform: scale(0.85);
+        opacity: 0.65;
+    }
+    100% {
+        transform: scale(1.38);
+        opacity: 0;
+    }
+}
+
+@keyframes spmb-progress-shrink {
+    from {
+        transform: scaleX(1);
+    }
+    to {
+        transform: scaleX(0);
+    }
+}
+
+.spmb-swal-check {
+    stroke-dasharray: 48;
+    stroke-dashoffset: 48;
+    animation: spmb-swal-check-stroke 420ms cubic-bezier(0.22, 1, 0.36, 1) 140ms forwards;
+}
+
+.spmb-swal-halo {
+    animation: spmb-swal-ring-pulse 1100ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both;
+}
+
+.spmb-progress-bar {
+    transform-origin: left center;
+    animation-name: spmb-progress-shrink;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
+}
+
+@keyframes spmb-modal-static-pulse {
+    0% {
+        transform: scale(1);
+    }
+    45% {
+        transform: scale(1.018);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+
+.spmb-modal-static-pulse {
+    animation: spmb-modal-static-pulse 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Adminty v3.6.0 Reference Motion & Scrollbar Helpers (100% Local CSS) */
+@keyframes spmb-adminty-spin {
+    from {
+        transform: rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes spmb-kpi-bar-rise {
+    from {
+        transform: scaleY(0.08);
+        opacity: 0.25;
+    }
+    to {
+        transform: scaleY(1);
+        opacity: 1;
+    }
+}
+
+.spmb-spin-gear {
+    animation: spmb-adminty-spin 1.3s linear infinite;
+}
+
+.spmb-spin-refresh {
+    animation: spmb-adminty-spin 0.8s linear infinite;
+}
+
+.spmb-kpi-bar {
+    transform-box: fill-box;
+    transform-origin: bottom center;
+    animation: spmb-kpi-bar-rise 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Smooth accordion/card collapse mimicking Adminty jQuery slideToggle (350ms ease-in-out) */
+.spmb-collapse-grid {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition:
+        grid-template-rows 340ms cubic-bezier(0.4, 0, 0.2, 1),
+        opacity 260ms ease-in-out;
+}
+
+.spmb-collapse-grid[data-collapsed='true'] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+}
+
+.spmb-collapse-grid > .spmb-collapse-inner {
+    overflow: hidden;
+}
+
+/* Hide native scrollbar for OverlayScrollArea while preserving smooth native wheel/touch scroll */
+.spmb-no-native-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.spmb-no-native-scrollbar::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+/* Modern Public Portal Hero Slider & Ambient Motion (100% Local CSS) */
+@keyframes spmb-ken-burns {
+    from {
+        transform: scale(1.06);
+    }
+    to {
+        transform: scale(1);
+    }
+}
+
+@keyframes spmb-slide-up {
+    from {
+        opacity: 0;
+        transform: translateY(14px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes spmb-slide-progress {
+    from {
+        transform: scaleX(0);
+    }
+    to {
+        transform: scaleX(1);
+    }
+}
+
+.spmb-ken-burns {
+    animation: spmb-ken-burns 7.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.spmb-slide-up {
+    animation: spmb-slide-up 460ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.spmb-slide-progress {
+    transform-origin: left center;
+    animation-name: spmb-slide-progress;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
+}
+
+.spmb-hero-grid-pattern {
+    background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+    background-size: 40px 40px;
+}
+
+.spmb-map-placeholder {
+    background-color: var(--surface-canvas);
+    background-image:
+        radial-gradient(circle at 50% 42%, rgba(1, 169, 172, 0.14) 0%, transparent 55%),
+        linear-gradient(to right, rgba(1, 169, 172, 0.085) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(1, 169, 172, 0.085) 1px, transparent 1px);
+    background-size:
+        100% 100%,
+        30px 30px,
+        30px 30px;
+}
+
+.dark .spmb-map-placeholder,
+[data-theme='dark'] .spmb-map-placeholder {
+    background-image:
+        radial-gradient(circle at 50% 42%, rgba(1, 169, 172, 0.2) 0%, transparent 55%),
+        linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+}
+
+/* Dynamic Public Portal Typography & Responsive Heading Scale (100% Local) */
+.spmb-portal-scope {
+    font-family: var(--portal-body-font, var(--portal-font-family, var(--font-sans)));
+    font-size: var(--portal-body-size, calc(14px * var(--portal-scale, 1)));
+    line-height: var(--portal-line-height, 1.55);
+    /* High-contrast readable slate tokens in Light Mode (WCAG AA+/AAA >= 6.5:1 on white & canvas) */
+    --text-primary: #273244;
+    --text-heading: #162032;
+    --text-muted: #4b5a70;
+}
+
+.spmb-portal-scope :is(h1, h2, h3, h4, .portal-hero-title, .portal-heading-lg, .portal-stat-value) {
+    font-family: var(--portal-heading-font, var(--portal-body-font, var(--font-sans)));
+    letter-spacing: var(--portal-heading-tracking, -0.02em);
+}
+
+.spmb-portal-scope :is(h1, h2, .portal-hero-title, .portal-heading-lg) {
+    font-weight: var(--portal-heading-weight, 800);
+}
+
+:is([data-theme='dark'], .dark) .spmb-portal-scope {
+    --text-primary: #f1f5f9;
+    --text-heading: #ffffff;
+    --text-muted: #b6c3d6;
+}
+
+.spmb-portal-scope .portal-hero-title {
+    font-size: clamp(
+        calc(24px * var(--portal-heading-scale, var(--portal-scale, 1))),
+        3.2vw,
+        calc(46px * var(--portal-heading-scale, var(--portal-scale, 1)))
+    );
+    line-height: 1.15;
+}
+
+.spmb-portal-scope .portal-hero-subtitle {
+    font-size: clamp(calc(13.5px * var(--portal-scale, 1)), 1.15vw, calc(16.5px * var(--portal-scale, 1)));
+    line-height: var(--portal-line-height, 1.55);
+}
+
+.spmb-portal-scope .portal-heading-lg {
+    font-size: clamp(
+        calc(20px * var(--portal-heading-scale, var(--portal-scale, 1))),
+        2vw,
+        calc(28px * var(--portal-heading-scale, var(--portal-scale, 1)))
+    );
+    line-height: 1.22;
+}
+
+.spmb-portal-scope .portal-stat-value {
+    font-size: clamp(
+        calc(24px * var(--portal-heading-scale, var(--portal-scale, 1))),
+        2.2vw,
+        calc(32px * var(--portal-heading-scale, var(--portal-scale, 1)))
+    );
+    line-height: 1.1;
+}
+
+/* Precision Print Sheet Rules (A4 / F4, always crisp black on white) */
+.spmb-print-sheet {
+    background-color: #ffffff !important;
+    color: #111827 !important;
+    font-family: 'Open Sans', 'Inter', Arial, sans-serif;
+}
+
+@media print {
+    html,
+    body {
+        background: #ffffff !important;
+        color: #111827 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    .spmb-print-sheet {
+        box-shadow: none !important;
+        border: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 100% !important;
+        max-width: none !important;
+    }
+
+    .spmb-print-avoid-break {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+}
+
+/* Stack BackToTopButton cleanly above Floating Helpdesk WA widget when present */
+body[data-has-helpdesk='true'] .spmb-back-to-top {
+    bottom: 76px;
+}
+
+@media (min-width: 640px) {
+    body[data-has-helpdesk='true'] .spmb-back-to-top {
+        bottom: 86px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+    .animate-page-enter,
+    .spmb-swal-check,
+    .spmb-swal-halo,
+    .spmb-spin-gear,
+    .spmb-spin-refresh,
+    .spmb-kpi-bar,
+    .spmb-ken-burns,
+    .spmb-slide-up,
+    .spmb-slide-progress,
+    .spmb-modal-static-pulse {
+        animation: none !important;
+    }
+    .spmb-swal-check {
+        stroke-dashoffset: 0;
+    }
+    .spmb-collapse-grid {
+        transition: none !important;
+    }
+}

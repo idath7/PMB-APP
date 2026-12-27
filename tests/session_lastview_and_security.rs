@@ -1,0 +1,275 @@
+use app::config::version;
+use app::http::middleware::last_view;
+use app::models::{User, UserPreference};
+use app::seeders;
+use laravel::model::{create, update};
+use laravel::testing::prelude::*;
+
+#[laravel::test]
+async fn admin_session_lastview_persists_across_logout_and_relogin_and_skips_downloads(
+    app: Application,
+) -> laravel::Result<()> {
+    app.seed(seeders::rbac).await;
+    app.seed(seeders::spmb_master).await;
+
+    let admin = User::factory().super_admin().create().await?;
+
+    // Visit filtered admin page -> recorded in session & user_preferences
+    app.get("/admin/registrations?status=submitted")
+        .acting_as(&admin)
+        .await
+        .assert_ok();
+
+    let pref = UserPreference::query()
+        .filter(UserPreference::user_id.eq(admin.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(
+        pref.last_visited_url.as_deref(),
+        Some("/admin/registrations?status=submitted")
+    );
+    assert!(pref.last_visited_at.is_some());
+
+    // Downloading PDF export must NOT overwrite last_visited_url
+    app.get("/admin/reports/recap.pdf").acting_as(&admin).await.assert_ok();
+
+    let pref_after_pdf = UserPreference::query()
+        .filter(UserPreference::user_id.eq(admin.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(
+        pref_after_pdf.last_visited_url.as_deref(),
+        Some("/admin/registrations?status=submitted")
+    );
+
+    // Fresh committee login automatically redirects back to the last viewed URL
+    app.post("/panitia/auth")
+        .form([("email", admin.email.as_str()), ("password", "password")])
+        .await
+        .assert_redirect_to("/admin/registrations?status=submitted");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn lastview_sanitizer_blocks_open_redirects_and_cross_role_urls(app: Application) -> laravel::Result<()> {
+    app.seed(seeders::rbac).await;
+
+    // Unit validation of open-redirect & role boundaries
+    assert_eq!(last_view::sanitize_last_view_url("//evil.com/admin", true), None);
+    assert_eq!(last_view::sanitize_last_view_url("https://evil.com/admin", true), None);
+    assert_eq!(last_view::sanitize_last_view_url("/login", true), None);
+    assert_eq!(
+        last_view::sanitize_last_view_url("/admin/reports/export.xlsx", true),
+        None
+    );
+    assert_eq!(
+        last_view::sanitize_last_view_url("/admin/tracks?year_id=2", true),
+        Some("/admin/tracks?year_id=2".to_owned())
+    );
+    // Cross-role isolation
+    assert_eq!(last_view::sanitize_last_view_url("/admin/tracks", false), None);
+    assert_eq!(last_view::sanitize_last_view_url("/portal", true), None);
+    assert_eq!(
+        last_view::sanitize_last_view_url("/portal", false),
+        Some("/portal".to_owned())
+    );
+
+    // Tampered DB URL safely falls back to default home route on login
+    let admin = User::factory().super_admin().create().await?;
+    let mut pref = create!(UserPreference {
+        user_id: admin.id,
+        last_visited_url: Some("https://evil.example/phish".to_owned()),
+    })
+    .await?;
+    update!(pref {
+        last_visited_url: Some("//evil.example/phish".to_owned()),
+    })
+    .await?;
+
+    app.post("/panitia/auth")
+        .form([("email", admin.email.as_str()), ("password", "password")])
+        .await
+        .assert_redirect_to("/admin");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn security_headers_and_version_changelog_shared_props_are_present(app: Application) -> laravel::Result<()> {
+    app.seed(seeders::rbac).await;
+    let admin = User::factory().super_admin().create().await?;
+
+    let response = app.get("/admin").acting_as(&admin).await;
+    response.assert_ok();
+    assert_eq!(response.header("x-content-type-options"), Some("nosniff"));
+    assert_eq!(response.header("x-frame-options"), Some("DENY"));
+    assert_eq!(response.header("cross-origin-opener-policy"), Some("same-origin"));
+    assert_eq!(response.header("cross-origin-resource-policy"), Some("same-origin"));
+    assert_eq!(
+        response.header("referrer-policy"),
+        Some("strict-origin-when-cross-origin")
+    );
+    assert!(response.header("permissions-policy").is_some());
+    let admin_csp = response
+        .header("content-security-policy")
+        .expect("CSP header must be present on admin routes");
+    assert!(admin_csp.contains("frame-ancestors 'none'"));
+    assert!(admin_csp.contains("object-src 'none'"));
+
+    let public_res = app.get("/").await;
+    public_res.assert_ok();
+    assert_eq!(public_res.header("x-frame-options"), Some("DENY"));
+    assert_eq!(public_res.header("cross-origin-resource-policy"), Some("same-origin"));
+    let public_csp = public_res
+        .header("content-security-policy")
+        .expect("CSP header must be present on public routes");
+    assert!(public_csp.contains("frame-ancestors 'none'"));
+    assert!(public_csp.contains("object-src 'none'"));
+
+    let api_res = app
+        .get("/api/version")
+        .header("Origin", "https://external-portal.example")
+        .await;
+    assert_eq!(api_res.status().as_u16(), 403);
+    assert_eq!(api_res.header("access-control-allow-origin"), None);
+
+    response
+        .assert_inertia()
+        .component("Admin/Dashboard")
+        .equals("appVersion", version::APP_VERSION)
+        .has("changelog");
+
+    assert!(!version::changelog_releases().is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn environment_compatibility_docker_windows_and_health_route_are_valid(app: Application) -> laravel::Result<()> {
+    // 1. Health endpoint required by Docker HEALTHCHECK & reverse proxy load balancers
+    app.get("/up").await.assert_ok();
+
+    // 2. Verify Linux Docker production artifacts include all compile-time & runtime assets
+    let dockerfile = std::fs::read_to_string("docker/Dockerfile")?;
+    assert!(
+        dockerfile.contains("CHANGELOG.md"),
+        "docker/Dockerfile must copy CHANGELOG.md for include_str! in src/config/version.rs"
+    );
+    assert!(
+        dockerfile.contains("COPY lang /app/lang"),
+        "docker/Dockerfile runtime stage must copy lang/ for Indonesian validation messages"
+    );
+    assert!(
+        dockerfile.contains("GET /up"),
+        "docker/Dockerfile HEALTHCHECK must probe /up"
+    );
+
+    let compose = std::fs::read_to_string("docker/docker-compose.yml")?;
+    assert!(
+        std::path::Path::new("docker/.env.example").exists(),
+        "docker/.env.example must exist as the dedicated Docker environment template"
+    );
+    assert!(
+        compose.contains("- .env") && !compose.contains("- ../.env"),
+        "docker/docker-compose.yml must load dedicated docker/.env (not root ../.env)"
+    );
+    let postgres_block = compose
+        .split("\n  postgres:\n")
+        .nth(1)
+        .and_then(|s| s.split("\n  # Pub/Sub").next())
+        .expect("postgres service block must exist");
+    let redis_block = compose
+        .split("\n  redis:\n")
+        .nth(1)
+        .and_then(|s| s.split("\nnetworks:").next())
+        .expect("redis service block must exist");
+    assert!(
+        !postgres_block.contains("ports:") && !redis_block.contains("ports:"),
+        "docker/docker-compose.yml must not publish PostgreSQL or Redis ports to the host"
+    );
+    assert!(
+        postgres_block.contains("- data")
+            && redis_block.contains("- data")
+            && compose.contains("internal: true")
+            && !compose.contains("POSTGRES_BIND_HOST")
+            && !compose.contains("POSTGRES_PORT"),
+        "docker/docker-compose.yml must isolate postgres and redis on an internal Docker network"
+    );
+    let ports_count = compose.matches("\n    ports:\n").count();
+    assert_eq!(
+        ports_count, 1,
+        "only the app service should publish a host port in docker/docker-compose.yml"
+    );
+    assert!(
+        compose.contains("TRUSTED_PROXIES"),
+        "docker/docker-compose.yml must configure TRUSTED_PROXIES for reverse proxy deployments"
+    );
+    assert!(
+        !compose.contains(":-8000") && !compose.contains(":-18080"),
+        "docker/docker-compose.yml must not hardcode a default host APP_PORT"
+    );
+    assert!(
+        compose.contains("${APP_BIND_HOST:-0.0.0.0}:${APP_PORT:?") && compose.contains(":${CONTAINER_PORT:-8080}"),
+        "docker/docker-compose.yml must require explicit APP_PORT from server operator"
+    );
+    assert!(
+        !dockerfile.contains("SERVER_PORT=8000") && dockerfile.contains("${SERVER_PORT:-8080}"),
+        "docker/Dockerfile must read SERVER_PORT dynamically without hardcoding 8000"
+    );
+    assert!(
+        dockerfile.contains("ARG SPMB_UID=1000") && dockerfile.contains("ARG SPMB_GID=1000"),
+        "docker/Dockerfile must support configurable SPMB_UID and SPMB_GID for bind-mount permissions"
+    );
+    for var in [
+        "SPMB_STORAGE_DIR:?",
+        "SPMB_PG_DATA_DIR:?",
+        "SPMB_REDIS_DATA_DIR:?",
+        "SPMB_BACKUPS_DIR:?",
+        "APP_KEY:?",
+        "POSTGRES_PASSWORD:?",
+    ] {
+        assert!(compose.contains(var), "docker/docker-compose.yml must require {var}");
+    }
+    assert!(
+        compose.contains("POSTGRES_SHARED_BUFFERS") && compose.contains("REDIS_MAXMEMORY"),
+        "docker/docker-compose.yml must expose manual PostgreSQL and Redis tuning variables"
+    );
+    assert!(
+        compose.contains(":/var/lib/postgresql\"") && !compose.contains(":/var/lib/postgresql/data"),
+        "docker/docker-compose.yml must mount postgres:19-alpine to /var/lib/postgresql (PG 18/19+ standard)"
+    );
+    assert!(
+        compose.contains("QUEUE_WORK_CONCURRENCY") && compose.contains("QUEUE_WORK_SLEEP"),
+        "docker/docker-compose.yml must wire queue worker tuning from docker/.env"
+    );
+    assert!(
+        compose.contains("REDIS_PASSWORD") && compose.contains("redis://:<password>@redis:6379"),
+        "docker/docker-compose.yml must fail fast when REDIS_PASSWORD is set without auth in REDIS_URL"
+    );
+    let docker_env_example = std::fs::read_to_string("docker/.env.example")?;
+    assert!(
+        docker_env_example.contains("DB_MAX_CONNECTIONS=")
+            && docker_env_example.contains("SERVER_MAX_CONNECTIONS=")
+            && docker_env_example.contains("QUEUE_WORK_CONCURRENCY="),
+        "docker/.env.example must expose real runtime tuning knobs read by laravel-rust"
+    );
+
+    let dockerignore = std::fs::read_to_string(".dockerignore")?;
+    assert!(
+        dockerignore.lines().any(|l| l.trim() == "**/.env"),
+        ".dockerignore must exclude nested docker/.env from build context"
+    );
+    assert!(
+        !dockerignore
+            .lines()
+            .any(|l| matches!(l.trim(), "CHANGELOG.md" | "lang" | "lang/")),
+        ".dockerignore must not exclude CHANGELOG.md or lang/"
+    );
+
+    // 3. Verify lang/id.json parses cleanly as JSON object
+    let lang_json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string("lang/id.json")?)?;
+    assert!(lang_json.is_object());
+
+    Ok(())
+}

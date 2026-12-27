@@ -1,0 +1,17 @@
+pub mod academic_years;
+pub mod admins;
+pub mod admission_waves;
+pub mod audit_logs;
+pub mod dashboard;
+pub mod form_fields;
+pub mod majors;
+pub mod manual_registrations;
+pub mod payments;
+pub mod portal_content;
+pub mod registrations;
+pub mod reports;
+pub mod roles;
+pub mod selection;
+pub mod settings;
+pub mod track_configs;
+pub mod tracks;

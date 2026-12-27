@@ -1,0 +1,126 @@
+# Portal Web SPMB (`PMB-APP`)
+
+Aplikasi web **Sistem Penerimaan Murid Baru (SPMB)** full-stack yang dibangun dengan **Laravel for Rust** (`laravel-rust 0.5`), **Inertia v3 + React 19 + TypeScript + Tailwind CSS v4**, **PostgreSQL 19**, dan **Redis 7** (Pub/Sub notifikasi real-time).
+
+Dirancang khusus untuk kebutuhan sekolah & madrasah dengan fokus pada **aset 100% offline (tanpa CDN eksternal)**, alur pendaftaran ramah pengguna pedesaan, **mode gratis secara default (`Rp 0`)**, keamanan berlapis, dan deploy produksi Linux Docker yang terisolasi dari konflik port.
+
+---
+
+## Fitur Utama (`v1.22.0`)
+
+- **Portal Publik & CMS Dinamis (`/`)**
+  - Hero slider, banner informasi, alur & periode pendaftaran, program unggulan, linimasa tahapan, FAQ, widget bantuan WhatsApp, dan kustomisasi tipografi (8 font web lokal + unggah font kustom `.woff2`/`.ttf`).
+  - SEO & Open Graph server-side (`robots.txt`, `sitemap.xml`, JSON-LD `School`/`WebSite`/`FAQPage`, generator kartu OG 1200×630 offline).
+  - Bagian **Lokasi Sekolah** berbasis Google Maps **Click-to-Load** (default offline sampai tombol peta diklik, mendukung tempel `<iframe>`, URL embed HTTPS, koordinat, dan petunjuk arah).
+- **Portal Calon Murid (`/daftar`, `/login`, `/portal`)**
+  - Pendaftaran fleksibel ramah siswa SMP/MTs (tidak wajib email, dukungan nomor WA orang tua/wali dengan batas konfigurabel, draft otomatis, pemulihan akun & OTP WhatsApp opsional).
+  - Formulir pendaftaran kustom (Form Builder), unggah berkas, validasi numerik ketat, pemilih tanggal ramah sentuh, cetak/unduh formulir PDF lengkap maupun kosongan dengan Kop & Logo kustom.
+  - Alur pembayaran **opsional** (default gratis `Rp 0` — langkah pembayaran dilewati otomatis bila nonaktif).
+- **Panel Administrasi Panitia (`/panitia/auth`, `/admin`)**
+  - Login terisolasi penuh dari jalur pendaftar (dukungan Username/Email/NIP + Sandi, OTP WhatsApp, lupa sandi, wajib ganti sandi awal).
+  - **Multi-Admin & RBAC Granular** lengkap dengan pembatasan jurusan (`scoped_major_id`) dan catatan **`audit_logs`** (dengan filter otomatis, pagination kustom, dan izin hapus log terpisah).
+  - Master Tahun Ajaran & Gelombang, Jurusan, Jalur Seleksi, matriks kuota & bobot nilai, verifikasi berkas, simulasi perangkingan, finalisasi kelulusan, daftar ulang, ekspor PDF/Excel.
+  - **Lonceng Notifikasi Real-Time** berbasis Server-Sent Events (SSE) + Redis Pub/Sub lintas container (dengan fallback polling otomatis).
+  - Integrasi **OpenWA hybrid** (LAN maupun domain publik HTTPS) asinkron lewat Queue beserta notifikasi pendaftar baru (nomor khusus & grup WA).
+  - Kontrol **Mode Terang / Mode Gelap** mandiri + kunci tema global sekolah.
+- **Keamanan & Isolasi Ekosistem**
+  - Proteksi anti-embedding penuh (`X-Frame-Options: DENY`, CSP `frame-ancestors 'none'; object-src 'none'`, `COOP`/`CORP: same-origin`).
+  - Pondasi **Hybrid API Whitelist** untuk ekosistem mandiri berbasis API (`API_CORS_ALLOWED_ORIGINS` + `API_ALLOWED_CIDRS` *fail-closed* + `Throttle`).
+  - `session lastview` aman (validasi anti *open redirect* & isolasi lintas role), proteksi CSRF, rate limiting, dan header keamanan lengkap.
+
+---
+
+## Teknologi
+
+| Lapisan | Stack |
+| --- | --- |
+| Backend | Rust (`>= 1.99`), `laravel-rust 0.5`, Tokio |
+| Frontend | Inertia v3, React 19, TypeScript, Tailwind CSS v4, Chart.js, Lucide Icons |
+| Aset & Font | 100% lokal (8 paket `@fontsource/*`, tanpa CDN eksternal) |
+| Database | PostgreSQL 19+ (migrasi standar ramah upgrade PG 20+) |
+| Real-Time & Queue | SSE + Redis 7 Pub/Sub + Queue Worker + Scheduler |
+| Deploy Produksi | Multi-stage Linux Docker Compose + bind mount dinamis + isolasi port |
+
+---
+
+## Menjalankan Secara Lokal (Pengembangan)
+
+### Prasyarat
+- Rust `>= 1.99` (disarankan `1.100+`)
+- Node.js `>= 22.18` (atau `24+`) & npm
+- PostgreSQL 19 (atau 18+)
+
+### Langkah Cepat
+```bash
+# 1. Salin environment lokal & sesuaikan DATABASE_URL
+cp .env.example .env
+
+# 2. Pasang dependensi frontend & build aset offline
+npm ci
+npm run build
+
+# 3. Buat APP_KEY (bila belum ada), migrasi & seeder data awal
+cargo run -- key:generate
+cargo run -- migrate
+cargo run -- db:seed
+
+# 4. Jalankan server
+cargo run -- serve --host 127.0.0.1 --port 8000
+```
+
+Di Windows (FlyEnv), tersedia launcher siap pakai:
+- `.\start-local.ps1` atau `start-local.bat` (akses lokal `http://127.0.0.1:8000`)
+- `.\start-local.ps1 -Lan` atau `start-lan.bat` (akses jaringan LAN)
+- `.\start-local.ps1 -WithQueue` (server + worker antrean OpenWA)
+- `.\start-local.ps1 -Dev` (mode live reload Vite + Rust + Queue)
+
+> **Catatan:** Atur `FLYENV_RUST_DIR` di environment Windows bila toolchain Rust FlyEnv berada di lokasi khusus.
+
+---
+
+## Deploy Produksi Linux Docker
+
+Seluruh konfigurasi produksi dipisahkan penuh di **`docker/.env`** (disalin dari **`docker/.env.example`**) agar tidak bentrok dengan `.env` lokal:
+- **Hanya container `app`** yang membuka 1 port bebas ke host (**`APP_PORT`** wajib ditentukan sendiri — tanpa port default tetap).
+- **`postgres` & `redis` terisolasi penuh** pada jaringan internal `data: internal: true` (tanpa port host, anti konflik `5432`/`6379`).
+- Data persisten dipetakan dinamis ke folder host Linux melalui `SPMB_STORAGE_DIR`, `SPMB_PG_DATA_DIR` (mount resmi PG 18/19+ `/var/lib/postgresql`), `SPMB_REDIS_DATA_DIR`, dan `SPMB_BACKUPS_DIR`.
+
+```bash
+cp docker/.env.example docker/.env
+# Wajib isi: APP_KEY, APP_PORT, POSTGRES_PASSWORD, dan keempat SPMB_*_DIR (path absolut Linux)
+nano docker/.env
+
+set -a && source docker/.env && set +a
+mkdir -p "$SPMB_STORAGE_DIR" "$SPMB_PG_DATA_DIR" "$SPMB_REDIS_DATA_DIR" "$SPMB_BACKUPS_DIR"
+chown -R "${SPMB_UID:-1000}:${SPMB_GID:-1000}" "$SPMB_STORAGE_DIR"
+
+docker compose -f docker/docker-compose.yml config
+docker compose -f docker/docker-compose.yml up -d --build
+docker compose -f docker/docker-compose.yml exec app spmb migrate --force
+docker compose -f docker/docker-compose.yml exec app spmb db:seed --force
+```
+
+Panduan reverse proxy **Nginx**, **Nginx Proxy Manager (NPM)**, **Caddy**, SSE real-time, serta integrasi API ekosistem mandiri tersedia di [`docker/REVERSE_PROXY_SSE.md`](docker/REVERSE_PROXY_SSE.md).
+
+---
+
+## Pengujian & Pemeriksaan Kualitas
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test --locked
+npm run types:check
+npm run check
+npm run build
+```
+
+---
+
+## Riwayat Perubahan
+
+Lihat [`CHANGELOG.md`](CHANGELOG.md) untuk daftar lengkap pembaruan mengikuti standar Semantic Versioning.
+
+## Lisensi
+
+Lihat [`LICENSE.md`](LICENSE.md).

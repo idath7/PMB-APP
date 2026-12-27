@@ -1,0 +1,510 @@
+# Changelog
+
+Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
+
+## [1.22.0] - 2026-12-27
+
+### Ditambahkan
+- **Pondasi Hybrid API Whitelist (Domain CORS + Jaringan IP/CIDR) & Panduan Nginx Proxy Manager (NPM):**
+  - Menambahkan middleware `restrict_api_access` (`src/http/middleware/api_access.rs`) yang dipasang pada seluruh rute `api/*` bersama `Throttle::per_minute(120)` di `src/routes/api.rs`.
+  - Mendukung `API_CORS_ALLOWED_ORIGINS` (strict origin match tanpa wildcard `*`, dipakai bersama `src/config/cors.rs` dan guard `Origin` server-side `403`) serta `API_ALLOWED_CIDRS` (IPv4/IPv6 + IPv4-mapped IPv6, *fail-closed* bila sintaks CIDR tidak valid).
+  - Menambahkan `API_CORS_ALLOWED_ORIGINS=` dan `API_ALLOWED_CIDRS=` ke `docker/.env.example` dan `.env.example` root (default kosong = CORS lintas origin ditutup total).
+  - Menambahkan panduan konfigurasi **Nginx Proxy Manager (NPM)** dan integrasi API ekosistem mandiri ke `docker/REVERSE_PROXY_SSE.md`.
+  - Menambahkan tes `tests/v122_hybrid_api_whitelist.rs` dan memperbarui `tests/session_lastview_and_security.rs` (kini memverifikasi origin eksternal ditolak `403` tanpa `Access-Control-Allow-Origin`).
+
+## [1.21.1] - 2026-12-27
+
+### Keamanan
+- **Proteksi Total Anti-Embedding & Anti-Clickjacking (Blokir Penanaman di Ekosistem Eksternal):**
+  - Memperketat `src/http/middleware/security_headers.rs` dari `frame-ancestors 'self'` / `X-Frame-Options: SAMEORIGIN` menjadi `frame-ancestors 'none'`, `object-src 'none'`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, dan `Cross-Origin-Resource-Policy: same-origin` (khusus `/branding/og-image` tetap `cross-origin` untuk pratinjau tautan publik).
+  - Menutup wildcard CORS `Allowed::Any` pada `src/config/cors.rs` menjadi `Allowed::Only(Vec::new())` agar endpoint `api/*` tidak dapat diakses lintas origin oleh domain eksternal.
+  - Memperbarui `docker/REVERSE_PROXY_SSE.md` (peringatan agar reverse proxy tidak menimpa header anti-embedding) dan menambah assertion verifikasi pada `tests/session_lastview_and_security.rs` (menguji penolakan origin `https://external-portal.example`).
+
+## [1.21.0] - 2026-12-27
+
+### Ditambahkan
+- **Fitur Google Maps "Lokasi Sekolah" (Mode Click-to-Load) di Portal Publik & Admin CMS:**
+  - Migrasi database PostgreSQL 19 `2026_12_27_000200_add_map_config_to_portal_contents.rs` menambahkan kolom `map_config_json` (`JSONB`).
+  - Menambahkan `PortalMapConfig`, `PortalMapView`, serta sanitizer ketat `sanitize_gmaps_embed_url` (mendukung tempel kode `<iframe>` maupun URL embed HTTPS resmi Google Maps) dan `sanitize_gmaps_link_url` di `src/models/portal.rs`.
+  - Memperbarui CSP pada `src/http/middleware/security_headers.rs` menambahkan `frame-src 'self' https://www.google.com https://maps.google.com https://www.google.co.id` (dengan persetujuan pengguna, tanpa membuka script/font/image/connect eksternal).
+  - Menambahkan tab CMS baru **Lokasi & Peta** (`PortalMapCmsTab.tsx`) di `/admin/portal-manager` lengkap dengan saklar ON/OFF, judul/subjudul, alamat khusus, patokan rute, input fleksibel `<iframe>` / URL embed, input koordinat cepat 1 baris, tautan petunjuk arah, dan pratinjau kartu lokasi offline.
+  - Menambahkan section **Lokasi Sekolah** 2 kolom (`PortalLocationSection.tsx`) tepat sebelum footer di `/` dengan tombol **Salin Alamat**, **Buka di Google Maps**, dan **Tampilkan Peta Interaktif** (iframe baru dimuat saat diklik agar cepat, hemat kuota, dan tetap nyaman offline) plus tautan `#lokasi` di footer ketika aktif.
+  - Menambahkan tes fitur & keamanan `tests/v121_portal_google_maps.rs`.
+
+## [1.20.3] - 2026-12-27
+
+### Diubah
+- **Isolasi Penuh Container PostgreSQL 19 & Redis 7 Tanpa Port Host (Anti Konflik Port):**
+  - Menghapus mapping `ports:` dari service `postgres` pada `docker/docker-compose.yml` serta menghapus `POSTGRES_BIND_HOST` dan `POSTGRES_PORT` dari `docker/.env.example` sehingga **hanya** service `app` yang membuka port ke host (`APP_PORT`).
+  - Memindahkan `postgres` dan `redis` ke jaringan Docker internal terpisah (`data: internal: true`) tanpa akses port host maupun internet keluar; `app`, `queue`, dan `scheduler` terhubung ke `default` (OpenWA/SMTP/reverse proxy) dan `data`.
+  - Memperbarui `docker/REVERSE_PROXY_SSE.md` (menambahkan perintah backup/akses SQL lewat `docker compose exec postgres`) serta assertion isolasi di `tests/session_lastview_and_security.rs`.
+
+## [1.20.2] - 2026-12-27
+
+### Diperbaiki
+- **Audit Total & Perbaikan Jebakan Konfigurasi Docker (`docker/.env` & `docker-compose.yml`):**
+  - Memperbaiki mount volume PostgreSQL 19 dari `/var/lib/postgresql/data` (gagal start pada image resmi PG 18/19+) menjadi `/var/lib/postgresql` agar cluster tersimpan sesuai standar resmi (`<SPMB_PG_DATA_DIR>/19/docker`) dan ramah `pg_upgrade --link` ke PG 20+.
+  - Menambahkan tuning runtime nyata yang sebelumnya hilang atau hardcoded: `DB_MAX_CONNECTIONS` (default bawaan Rust hanya 10 koneksi per container), `SERVER_MAX_CONNECTIONS`, `SERVER_IDLE_TIMEOUT`, `SERVER_BODY_TIMEOUT`, `SERVER_SHUTDOWN_TIMEOUT`, `SERVER_MAX_FILE_UPLOADS`, `SERVER_MAX_INPUT_VARS`, `QUEUE_WORK_CONCURRENCY`, `QUEUE_WORK_SLEEP`, `APP_PREVIOUS_KEYS`, `RUST_LOG`, `LOG_FORMAT`, dan `LOG_DAILY_DAYS`.
+  - Menambahkan guard *fail-fast* pada container `app`, `queue`, dan `scheduler` bila `REDIS_PASSWORD` diisi sementara `REDIS_URL` masih default tanpa password (`redis://redis:6379`) agar tidak diam-diam gagal auth dan turun ke polling.
+  - Meningkatkan parser `REDIS_SAVE` di `docker/docker-compose.yml` agar mendukung multi-pasangan (`"900 1 300 10"` -> `--save 900 1 --save 300 10`), menolak nilai ganjil, dan benar-benar mematikan RDB saat dikosongkan.
+  - Mendokumentasikan batas nyata secara eksplisit di `docker/.env.example` dan `docker/REVERSE_PROXY_SSE.md`: wajib `up -d` (bukan `restart`), wajib `--build` saat mengubah `SPMB_UID`/`SPMB_GID`, `POSTGRES_DB/USER/PASSWORD` hanya aktif saat `initdb` pertama, `RUST_LOG` menimpa `LOG_LEVEL`, `REDIS_DB`/`REDIS_CACHE_DB` diabaikan bila `REDIS_URL` berisi `/N`, dan `OPENWA_*` hanya fallback bila nilai DB kosong.
+
+## [1.20.1] - 2026-12-27
+
+### Diperbaiki
+- **File Environment Khusus Docker (`docker/.env.example` → `docker/.env`) dengan Kendali Penuh:**
+  - Membuat `docker/.env.example` mandiri tepat di sebelah `docker/docker-compose.yml` sehingga Docker Compose otomatis membaca **seluruh** variabel (interpolasi YAML `ports`, `volumes`, `user`, `command`, `shm_size`, `restart`, `container_name` **dan** `env_file` di dalam container) tanpa perlu flag `--env-file` dan tanpa bentrok dengan `.env` lokal Windows (`127.0.0.1`).
+  - Memberikan kendali penuh pada `docker/.env`: `CONTAINER_PREFIX`, `DOCKER_RESTART_POLICY`, `APP_KEY` (wajib), `APP_PORT` (wajib), `APP_BIND_HOST`, `CONTAINER_HOST`/`CONTAINER_PORT`, `SPMB_UID`/`SPMB_GID`, `SPMB_*_DIR` (wajib), seluruh tuning PostgreSQL 19 (termasuk `POSTGRES_BIND_HOST`, `POSTGRES_WAL_LEVEL`, `POSTGRES_CHECKPOINT_COMPLETION_TARGET`), seluruh tuning Redis 7 (`REDIS_PASSWORD`, `REDIS_SAVE`, `REDIS_APPENDONLY`, `REDIS_MAXMEMORY`, `REDIS_MAXMEMORY_POLICY`), `MAIL_FROM_NAME` literal (`"Portal SPMB"`), serta opsi override `DATABASE_URL` & `REDIS_URL` (kosong = otomatis ke container internal `postgres`/`redis`).
+  - Memperbaiki cara *parsing* argumen `--save` pada `redis-server` di `docker/docker-compose.yml` menggunakan `set -f; set --` melalui `redis.environment` (tanpa interpolasi langsung di string `sh -c`) agar nilai `REDIS_SAVE="60 1"` terkirim sebagai dua token valid dan `REDIS_SAVE=` kosong benar-benar mematikan snapshot RDB.
+  - Memperkuat `.dockerignore` (`**/.env`, `**/.env.*`, `!**/.env.example`) agar `docker/.env` tidak pernah masuk ke build context/image, merapikan `.env.example` root khusus lokal, dan memperbarui `docker/REVERSE_PROXY_SSE.md` serta `tests/session_lastview_and_security.rs`.
+
+## [1.20.0] - 2026-12-27
+
+### Diubah
+- **Mapping Data Docker Bind Mount Dinamis & Tuning Manual DB/Redis via `.env`:**
+  - Mengganti *named volumes* pada `docker/docker-compose.yml` menjadi *bind mount* dinamis wajib via `.env` (`SPMB_STORAGE_DIR`, `SPMB_PG_DATA_DIR`, `SPMB_REDIS_DATA_DIR`, `SPMB_BACKUPS_DIR`) sementara binary, `public/build`, `resources/views`, dan `lang` tetap terbundel di dalam image.
+  - Menambahkan dukungan `SPMB_UID` / `SPMB_GID` di `docker/Dockerfile` & `docker/docker-compose.yml` agar hak akses folder host Linux aman untuk user non-root `spmb`.
+  - Menambahkan variabel optimasi manual PostgreSQL 19 (`POSTGRES_SHM_SIZE`, `POSTGRES_MAX_CONNECTIONS`, `POSTGRES_SHARED_BUFFERS`, `POSTGRES_EFFECTIVE_CACHE_SIZE`, `POSTGRES_WORK_MEM`, `POSTGRES_MAINTENANCE_WORK_MEM`, `POSTGRES_TZ`) dan Redis 7 (`REDIS_PASSWORD`, `REDIS_APPENDONLY`, `REDIS_MAXMEMORY`, `REDIS_MAXMEMORY_POLICY`) serta `REDISCLI_AUTH` untuk healthcheck aman.
+  - Memperbarui `.env.example`, `docker/REVERSE_PROXY_SSE.md`, dan tes kompatibilitas `tests/session_lastview_and_security.rs`.
+
+## [1.19.3] - 2026-12-27
+
+### Dihapus
+- **File Statis `public/robots.txt`:** Menghapus file statis bawaan template yang hanya berisi `Disallow:` kosong agar route dinamis `GET /robots.txt` (`v1.19.0`) selalu aktif dan tidak tertutup di server produksi maupun lokal.
+
+## [1.19.2] - 2026-12-27
+
+### Diubah
+- **Hapus Default Host Port Tetap pada Docker (`APP_PORT` Wajib Eksplisit):**
+  - Menghapus nilai default `18080` pada `docker/docker-compose.yml` (`${APP_PORT:?...}`), `.env.example` (`APP_PORT=`), dan `docker/REVERSE_PROXY_SSE.md` (`<APP_PORT>`) sehingga pengelola server sepenuhnya menentukan sendiri port aplikasi yang kosong tanpa asumsi port tertentu.
+
+## [1.19.1] - 2026-12-27
+
+### Diubah
+- **Port Docker Dinamis & Bebas Bentrok (`APP_PORT`, `APP_BIND_HOST`, `CONTAINER_PORT`):**
+  - Menghapus default port `8000` pada `docker/docker-compose.yml`, `docker/Dockerfile`, `.env.example`, dan `docker/REVERSE_PROXY_SSE.md` agar tidak bentrok dengan aplikasi lain di server.
+  - Menggunakan default baru **`APP_PORT=18080`** (host) dan **`CONTAINER_PORT=8080`** (internal container), serta menambahkan **`APP_BIND_HOST`** (default `0.0.0.0`, dapat diset `127.0.0.1` bila seluruh trafik lewat Nginx/Caddy di host).
+  - Menjadikan `EXPOSE`, `HEALTHCHECK`, dan `CMD` (`exec spmb serve`) di `docker/Dockerfile` dinamis mengikuti `SERVER_PORT` sehingga server tetap *healthy* dan *graceful shutdown* berjalan normal saat port diganti.
+
+## [1.19.0] - 2026-12-27
+
+### Ditambahkan
+- **SEO & Open Graph Server-Side Portal Publik (100% Offline):**
+  - Menambahkan kolom JSONB `portal_contents.seo_config_json` standar PostgreSQL 19+ (`2026_12_27_000100_add_seo_config_to_portal_contents`) serta model `PortalSeoConfig` / `PortalSeoView` (path fisik `og_image_path` disembunyikan dari props Inertia).
+  - Mengintegrasikan mesin server-side `laravel::head` (`src/app.rs` & `src/actions/seo.rs`) untuk merender langsung di HTML awal: `<title>`, `<meta name="description">`, `<meta name="keywords">`, `<link rel="canonical">`, `og:type`, `og:site_name`, `og:locale` (`id_ID`), `og:url`, `og:title`, `og:description`, `og:image` (fallback berantai OG Kustom -> Hero Banner -> Slide Aktif Pertama -> Logo Sekolah), `twitter:card`, `twitter:site`, favicon / `apple-touch-icon`, `theme-color`, verifikasi Google/Bing opsional, serta data terstruktur **JSON-LD** (`School`, `WebSite`, dan `FAQPage` otomatis).
+  - Menambahkan endpoint publik `GET /robots.txt` dan `GET /sitemap.xml` (di-cache 5 menit, dinamis mengikuti saklar pengindeksan), serta endpoint `GET /branding/og-image`, `POST /admin/portal-manager/og-image`, dan `DELETE /admin/portal-manager/og-image` (validasi *magic bytes* PNG/JPG/WEBP, menolak SVG, `nosniff`, tercatat di `audit_logs`).
+  - Memasang perlindungan privasi `noindex, nofollow` pada seluruh rute `/panitia*`, `/admin*`, `/portal*`, `/verifikasi/{token}`, `/lupa-sandi`, halaman error, serta `/cek-status?q=...` agar data pribadi siswa dan area panitia tidak terindeks maupun bocor ke pratinjau Open Graph.
+  - Menambahkan Tab ke-8 **SEO & Open Graph** pada **Kelola Halaman Portal** lengkap dengan penghitung karakter ideal, **Unggah Gambar OG** (otomatis crop/export `1200×630` JPEG), tombol 1-klik **Buat Kartu OG Otomatis** 100% offline berbasis `<canvas>`, serta **Pratinjau Tautan Langsung** untuk **WhatsApp**, **Facebook**, **X**, dan **Google**.
+  - Menyelaraskan `<Head>` pada halaman publik & autentikasi (`Welcome`, `CheckStatus`, `VerifyQr`, `Register`, `Login`, `ForgotPassword`) agar tidak menimpa judul server-side setelah hidrasi.
+
+## [1.18.2] - 2026-12-26
+
+### Diperbarui
+- **Perapihan Tata Letak UI/UX Halaman Pengaturan (`/admin/settings`):**
+  - Menghapus pembatas lebar sempit (`max-w-2xl` / `max-w-3xl`) yang meninggalkan ruang kosong lebar di sisi kanan pada tab **Regional & Waktu**, **Tampilan & Tema**, **Biaya Pendaftaran**, dan **WhatsApp (OpenWA)**, serta merapikannya menjadi grid 2-kolom seimbang `lg:grid-cols-12`.
+  - Memadatkan tab **Identitas & Logo**: pratinjau logo menjadi sejajar ringkas (`h-16 w-16`, tombol `h-[30px]`) dan seluruh kolom identitas disusun rapi dalam grid 12-kolom (`Nama Aplikasi`, `Nama Sekolah`, `Jenjang` satu baris; `NPSN`, `Telepon/WA`, `Email`, `Website` satu baris; `Alamat` `rows={2}`).
+  - Memadatkan tab **WhatsApp (OpenWA)**: saklar utama OpenWA & 2 saklar OTP panitia dalam 1 baris 3-kolom, **Koneksi Server & API Key** berdampingan dengan **Notifikasi WA Pendaftar Baru**, bar **Uji Kirim Pesan OpenWA** dalam 1 baris penuh lebar (bebas *nested form*), **Template Pesan** menjadi grid 3-kolom (`xl:grid-cols-3`), serta padding tabel log lebih ringkas.
+
+## [1.18.1] - 2026-12-26
+
+### Diubah
+- **Penamaan Menu & Halaman Pengaturan:** Mengubah label **Pengaturan Sekolah** menjadi **Pengaturan** pada sidebar, dropdown akun, judul halaman & breadcrumb `/admin/settings`, `CustomizerDrawer`, rujukan di `FormFields` & `Payments`, filter `Riwayat Aktivitas`, serta seeder label permission RBAC.
+
+## [1.18.0] - 2026-12-26
+
+### Ditambahkan
+- **Lonceng Notifikasi Real-Time Siap Docker Production (Panel Panitia & Portal Calon Murid):**
+  - Menambahkan tabel `app_notifications` standar PostgreSQL 19+ (`2026_12_26_000900_create_app_notifications_table`) lengkap dengan composite index `(user_id, audience, read_at, id DESC)`, `(user_id, audience, id DESC)`, dan `(created_at)`.
+  - Menambahkan mesin notifikasi real-time hibrida berbasis Server-Sent Events (`EventStream` bawaan pada port `8000` dengan header `X-Accel-Buffering: no`, `Cache-Control: no-cache, no-transform`, dan keepalive 15 detik), kanal broadcast memori in-process, **Redis Pub/Sub** lintas container (`spmb-queue` -> `spmb-app` & multi-replika), serta *fallback* watermark PostgreSQL & polling JSON otomatis.
+  - Menghubungkan kejadian nyata SPMB secara non-blocking dengan fan-out RBAC & pembatasan jurusan (`scoped_major_id`) bebas N+1: pendaftar baru (`/daftar`), kirim/revisi formulir (`/portal/.../submit`), unggah bukti pembayaran, konfirmasi daftar ulang, input manual panitia lain, keputusan verifikasi/revisi/penolakan, verifikasi/penolakan bayar, finalisasi seleksi (batch insert), pengesahan/pengunduran diri daftar ulang, serta peringatan kegagalan gateway OpenWA dengan cooldown 5 menit anti-banjir.
+  - Menambahkan halaman penuh **Pusat Notifikasi** (`/admin/notifications`) lengkap dengan auto-filter, `CustomSelect`, `CustomCheckbox` seleksi massal, `ConfirmDialog`, `DataPagination`, dan `RowsPerPageSelect`, serta komponen **`NotificationBellDropdown`** (1 koneksi stream terbagi untuk desktop & mobile `< lg` + header `/portal`) dengan badge `#fe5d70`, tab *Semua / Belum Dibaca*, toast otomatis, serta toggle cepat **Bunyi Lembut Offline** (Web Audio API) dan **Notifikasi Desktop Browser** (opt-in).
+  - Menambahkan command terjadwal harian `notifications:prune --days=90` (`02:30`), layanan default **`redis`** (internal, tanpa port publik) & **`scheduler`** (`spmb schedule:work`) pada `docker/docker-compose.yml`, variabel `NOTIFICATION_*` pada `.env.example`, serta panduan konfigurasi reverse proxy Nginx/Caddy (`docker/REVERSE_PROXY_SSE.md`).
+  - Memperbarui middleware `last_view` untuk mengecualikan `/notifications/feed` dan `/notifications/stream`, serta membagikan prop ringkas `notificationsSummary.unread_count` (1 query `COUNT` terindeks).
+
+## [1.17.0] - 2026-12-26
+
+### Ditambahkan
+- **Fitur Profil Pengguna Lengkap (`/admin/profile` & `/portal/profile`):**
+  - Menambahkan kolom `avatar_path`, `gender`, `birth_place`, dan `address` pada tabel `users` melalui migrasi standar PostgreSQL 19+ (`2026_12_26_000800_add_profile_fields_to_users_table`).
+  - Menambahkan komponen **`AvatarCropperModal`** 100% offline berbasis HTML5 `<canvas>` dengan fitur **geser (mouse & sentuh HP)**, **zoom in/out** (slider, tombol `-`/`+`, roda mouse), **putar 90°**, **reset posisi**, serta panduan **bingkai bulat / kotak**, menghasilkan foto `400×400` JPEG ringan tervalidasi *magic bytes* (PNG/JPG/WEBP, menolak SVG/skrip) yang disajikan melalui rute terautentikasi pribadi (`Cache-Control: private`, `X-Content-Type-Options: nosniff`).
+  - Menambahkan **edit biodata** sesuai peran (panitia: nama, email, WA unik antar panitia, NIP, tempat/tanggal lahir, jenis kelamin, alamat; calon murid: nama, email opsional, WA boleh berbagi, asal sekolah, NISN terkunci otomatis setelah kirim final, tempat/tanggal lahir, jenis kelamin, alamat + sinkronisasi otomatis ke draft pendaftaran).
+  - Menambahkan **ubah kata sandi** dengan verifikasi kata sandi saat ini, *rate limiting* (`5/menit`), pencegahan pemakaian ulang sandi lama/default (`12345678` bagi panitia), serta pembaruan cookie sesi aman (`spmb_admin_session` otomatis mencabut sesi perangkat lain).
+  - Menampilkan foto profil & tautan **Profil Saya** pada bilah atas & dropdown akun Panel Admin (`AdmintyLayout`) serta header Portal Calon Murid (`/portal`), lengkap dengan pencatatan `audit_logs` dan pengecualian `/avatar` dari *session last view*.
+
+## [1.16.1] - 2026-12-26
+
+### Diperbarui
+- **Seleksi Baris / Grup Tabel Riwayat Aktivitas Menggunakan Ceklis Kustom:** Mengganti toggle saklar pada kolom pilih baris & pilih semua di tabel **Riwayat Aktivitas Sistem** (`/admin/audit-logs`) dengan komponen **`CustomCheckbox`** (`role="checkbox"`, mendukung status sebagian/`indeterminate`, kotak `16×16px` `rounded-[2px]` dengan area sentuh `28×28px`, selaras Mode Terang & Gelap).
+
+## [1.16.0] - 2026-12-26
+
+### Ditambahkan
+- **Notifikasi WhatsApp Otomatis Saat Ada Pendaftar Baru (Nomor Tujuan & Grup WA):**
+  - Menambahkan kolom `JSONB` `new_applicant_wa_config_json` pada `school_settings` serta template editable `admin_new_applicant_alert` melalui migrasi standar PostgreSQL 19+ (`2026_12_26_000700_add_new_applicant_wa_notify_config_to_school_settings`).
+  - Menambahkan panel pengaturan **Notifikasi WA Saat Ada Pendaftar Baru Masuk** pada **Pengaturan Sekolah → WhatsApp (OpenWA)** lengkap dengan saklar utama, pemicu kejadian terpisah (*Daftar Awal `/daftar`*, *Kirim Formulir Final*, *Input Manual Panitia*), daftar nomor WA tujuan (hingga 20 nomor, deduplikasi otomatis), serta saklar **Kirim Juga ke Grup WhatsApp Panitia** beserta daftar ID Grup OpenWA (`@g.us`, hingga 10 grup).
+  - Menambahkan dispatcher asinkron `notify_committee_new_applicant` via Queue pada alur `/daftar`, kirim formulir `/portal`, dan input manual panitia — tercatat di `notification_logs` (dilengkapi lencana `GRUP` pada tabel log) dan perubahan konfigurasi tercatat di `audit_logs`.
+  - Memperbarui fitur **Uji Kirim Pesan OpenWA** agar mendukung pengujian ke nomor pribadi maupun ID grup (`@g.us`).
+
+## [1.15.4] - 2026-12-26
+
+### Diperbarui
+- **Warna Bar Grafik Dashboard Lebih Cerah & Selaras Palet Adminty:** Mengganti warna bar **Daya Tampung** pada grafik *Statistik Pendaftar & Daya Tampung per Jurusan* (`/admin`) dari abu-abu gelap (`#404E67`) menjadi *Info Cyan* (`#2dcee3`) sesuai palet Adminty v3.6.0, lengkap dengan warna *hover* (`hoverBackgroundColor`) untuk keempat seri data.
+
+## [1.15.3] - 2026-12-26
+
+### Diperbarui
+- **Penyelarasan Tombol, Kartu Panduan, dan Kontainer Autentikasi ke Tema Adminty Panel Admin:**
+  - Merampingkan seluruh tombol, kartu utama, tab metode masuk, kotak panduan WA bersama, dan pemilih akun pada `/daftar`, `/login`, `/lupa-sandi`, serta kotak bantuan duplikat NISN/NIK di `/portal` agar selaras 100% dengan UI Panel Admin Adminty v3.6.0 (`rounded-[2px]` pada tombol/input, `rounded-[4px]`/`rounded-[5px]` pada callout/kartu, solid `#01a9ac` / `#0ac282`, tanpa gradien tebal `rounded-xl`/`min-h-[48px]`).
+  - Memangkas ukuran tombol pada kartu panduan menjadi ringkas (`min-h-[32px]`, `text-[12px]`, `px-3 py-1`) dan tombol submit utama menjadi `min-h-[38px]` (`text-[13px]`), jauh lebih hemat ruang di layar desktop maupun HP (`360px–430px`).
+
+## [1.15.2] - 2026-12-26
+
+### Diperbaiki
+- **Kartu Panduan & Tombol *"Ya, Daftar Anak / Peserta Lain"* Tidak Muncul (`page.flash` Inertia v3):**
+  - Memperbaiki pembacaan data *flash* Inertia pada 6 halaman (`Register`, `Login`, `ForgotPassword`, `AdminLogin`, `AdminForgotPassword`, dan `Applicant/Portal`) dari `page.props.flash` menjadi `page.flash` sesuai kontrak Inertia v3 / `laravel-rust`, sehingga kartu bantuan `register_recovery`, pemilih akun WA bersama (`account_picker` & `reset_account_picker`), status pengiriman OTP WA (`wa_otp_sent`, `reset_otp_sent`, `admin_wa_otp_sent`, `admin_reset_otp_sent`), serta panduan duplikat NISN/NIK (`portal_duplicate_help`) kini selalu tampil.
+  - Memposisikan kartu panduan nomor WA bersama tepat di bawah kolom **Nomor WhatsApp** (dengan urutan responsif `order-*` pada layar HP `360px–430px` maupun desktop) serta mereset `transform` `confirm_shared_phone` setelah pengiriman selesai agar tombol *"Ya, Daftar Anak / Peserta Lain"* selalu langsung terlihat dan aman digunakan.
+  - Menyelaraskan teks pesan validasi pada `src/http/handlers/auth.rs` dari *"pada kotak panduan di atas"* menjadi *"tepat di bawah ini"* agar sesuai posisi visual sebenarnya.
+  - Menambahkan gulir otomatis halus ke kartu panduan duplikat `NISN` / `NIK` pada Portal Pendaftar (`Applicant/Portal`).
+  - Menambahkan pengujian otomatis yang memverifikasi seluruh payload *flash* Inertia tersebut benar-benar tiba di halaman tujuan setelah redirect (termasuk ketika handler mengembalikan error validasi `invalid!`).
+
+## [1.15.1] - 2026-12-26
+
+### Diperbarui
+- **Penyelarasan Gaya Input Formulir Autentikasi (`/daftar`, `/login`, `/lupa-sandi`):** Menyelaraskan seluruh kolom input (`Nama`, `Asal Sekolah`, `Nomor WhatsApp`, `Email`, `Kata Sandi`, `OTP`, dan kolom pencarian pemilih akun) agar seragam dengan tampilan field panel admin dan `DateInput` Tanggal Lahir (`min-h-[40px]`, `rounded-[2px]`, `text-[13px]`, efek hover/fokus `#01a9ac`), serta menambahkan prop `invalid` pada `DateInput` untuk sorotan border merah saat validasi tanggal gagal.
+
+## [1.15.0] - 2026-12-26
+
+### Ditambahkan
+- **Dukungan Nomor WhatsApp Bersama (Orang Tua / Guru / Wali Kolektif) & Pengaturan Khusus:**
+  - Melepas constraint unik global pada `users.phone` dan menggantinya dengan index komposit `(phone, user_type)` serta *partial unique index* khusus akun panitia (`users_admin_phone_unique`), sehingga kakak–adik, anak kembar, anak guru/panitia, maupun santri binaan dapat berbagi 1 nomor WA yang sama.
+  - Menambahkan pengaturan khusus di **Kelola Formulir → Pengaturan Formulir & Autentikasi**: saklar **Izinkan WA Dipakai Bersama**, **Batas Maksimal Akun per Nomor WA** (default `10`, preset `5 / 10 / 25 / 50 / Tanpa Batas`, maks. `500`), serta **Daftar Nomor WA Kolektif Guru / Wali Asrama (Tanpa Batas)**.
+  - Menambahkan **Kartu Panduan Ramah** pada halaman `/daftar` saat nomor WA, NISN, atau Email sudah tercatat (tombol 1 klik ke *Masuk Pakai Kode WA*, *Masuk Akun Lama*, *Lupa Kata Sandi*, *Hubungi Panitia*, dan *Ya, Daftar Anak / Peserta Lain* tanpa ketik ulang).
+  - Menambahkan **Pemilih Akun Siswa** (menampilkan Nama, Asal Sekolah, Tanggal Lahir, status pendaftaran, dan pencarian cepat bila >5 akun) setelah verifikasi sandi atau kode OTP WA pada `/login` dan `/lupa-sandi`, terlindung token sesi server 5 menit sekali pakai.
+- **Simpan Langsung ke Database Saat Daftar & Kelola Draft Panitia:**
+  - Pendaftaran awal di `/daftar` kini langsung membuat catatan `registrations` (`status = draft`) sehingga pendaftar yang berhenti di langkah awal tetap langsung terlihat di Panel Panitia (`/admin/registrations`).
+  - Menambahkan filter status **`Draft (Belum Lengkap)`**, lencana **`WA Bersama (N)`** di tabel & daftar pendaftaran berbagi WA di halaman Detail, serta aksi **`Hapus Draft`** (dengan dialog konfirmasi kustom & tercatat di `audit_logs`).
+- **Proteksi Duplikat Berbasis Identitas Asli (`NISN` & `NIK`) dengan Arahan Ramah:**
+  - Menambahkan pengecekan duplikat `NISN` dan `NIK` (tanpa memblokir kesamaan nama) pada Biodata `/portal` dan Input Manual Panitia, lengkap dengan kartu bantuan 1 klik untuk kembali masuk ke akun lama atau menghubungi panitia.
+
+### Diperbarui
+- **Tanggal Lahir Menggantikan NISN pada Halaman `/daftar`:** Agar siswa SMP/MTs tidak kesulitan jika belum hafal NISN, halaman `/daftar` kini meminta **Tanggal Lahir** (`DateInput` kalender otomatis) yang tersimpan ke `users.birth_date` & `registrations.birth_date`, sedangkan **NISN** diisi pada formulir lanjutan (Langkah 2 Biodata di `/portal`) dan disinkronkan otomatis ke akun.
+
+## [1.14.6] - 2026-12-26
+
+### Diperbaiki
+- **Validasi Bersamaan Username & Kata Sandi pada Halaman Masuk Panitia dan Peserta:**
+  - Sebelumnya, validasi `#[validate(required)]` pada `password` menghentikan request lebih awal sebelum pengecekan `identifier`, sehingga saat kedua kolom dikosongkan hanya kolom Kata Sandi yang ditandai merah.
+  - Kini `admin_login` (`/panitia/auth`) dan `login` (`/login`) memeriksa kedua kolom secara bersamaan menggunakan `InvalidInput` sehingga kolom **Email / NIP Panitia** (atau **WhatsApp / NISN / Email**) dan **Kata Sandi** sama-sama ditandai merah lengkap dengan pesan error inline bahasa Indonesia.
+
+## [1.14.5] - 2026-12-26
+
+### Diperbarui
+- **Label Sidebar Lebih Ringkas:** Mengubah label menu sidebar *"Tahun Ajaran & Gelombang"* menjadi **"Tapel & Gelombang"** agar tampil utuh tanpa terpotong (`truncate`) pada lebar sidebar `240px`.
+
+## [1.14.4] - 2026-12-26
+
+### Diperbaiki
+- **Redirect Otomatis `/panitia` ke `/panitia/auth`:** Menambahkan rute `/panitia` di dalam zona autentikasi panitia yang otomatis mengarahkan tamu ke `/panitia/auth` (dan panitia yang sudah masuk langsung ke `/admin` atau halaman terakhirnya) agar tidak lagi menampilkan halaman `404`.
+
+## [1.14.3] - 2026-12-26
+
+### Diperbaiki
+- **Lokalisasi Penuh Pesan Error Validasi Field ke Bahasa Indonesia:**
+  - Menambahkan atribut `noValidate` pada seluruh formulir web (`43/43` `<form>`) di Portal Publik, Portal Pendaftar, Autentikasi Panitia, dan Panel Admin agar browser berbahasa Inggris tidak lagi menampilkan popup validasi bawaan berbahasa Inggris (*"Please fill out this field."*).
+  - Melengkapi `lang/id.json` dengan 2 template validasi bawaan yang belum diterjemahkan (`The password may not be longer than 72 bytes.` dan bentuk tunggal `Too many login attempts...`) serta **160+ nama kolom** (`NIP`, `password confirmation`, `openwa base url`, `registration fee`, `max size kb`, `reviewer note`, `revision note`, `before date`, `date from`, `date to`, `weight percent`, dan seluruh field `#[laravel::input]` lainnya) agar tidak ada nama field bahasa Inggris/snake_case yang muncul pada pesan error.
+  - Menambahkan tampilan pesan error inline pada input modal Tahun Ajaran/Gelombang (`Academic/Index`), Jurusan (`Majors/Index`), Role (`Roles/Index`), dan Jalur/Berkas/Nilai (`Tracks/Index`).
+
+## [1.14.2] - 2026-12-26
+
+### Diperbaiki
+- **Tombol Ganti Tema Ikon Saja di Seluruh Halaman:** Menghapus teks label *"Mode Terang" / "Mode Gelap"* pada 8 tombol ganti tema cepat (`AdmintyLayout`, `AdminLogin`, `AdminForgotPassword`, `ForcePasswordChange`, `Portal`, `Login`, `Register`, dan `ForgotPassword`) sehingga seluruhnya tampil seragam hanya berupa ikon matahari/bulan dengan tooltip (`title`) dan `aria-label`.
+- **Launcher Akses Jaringan LAN:** Menambahkan flag `-Lan` pada `start-local.ps1` serta shortcut `start-lan.bat` (bind `0.0.0.0:8000` dengan daftar URL IP LAN otomatis).
+
+## [1.14.1] - 2026-12-26
+
+### Ditambahkan
+- **Footer Hak Cipta & Mesin Teknologi pada Login Panitia & Panel Admin:**
+  - Menambahkan komponen bersama `AdminEngineFooter` yang menampilkan hak cipta sekolah secara dinamis (`© 2026 <Nama Sekolah>`) serta informasi mesin teknologi (`Laravel Rust · React · TypeScript · PostgreSQL`) dan lencana versi pada seluruh halaman panitia (`AdminLogin`, `AdminForgotPassword`, `ForcePasswordChange`, dan footer utama `AdmintyLayout`). Portal publik tidak diubah.
+
+## [1.14.0] - 2026-12-26
+
+### Ditambahkan
+- **Kolom NIP Panitia, Login Username (Email/NIP), Password Default `12345678` & Wajib Ganti Sandi Login Pertama:**
+  - Menambahkan kolom `users.nip` (angka unik opsional, `5–30` digit mendukung NIP 18 digit & NIY/ID pegawai) dan `users.must_change_password` (default `false` untuk akun lama).
+  - Menambahkan pengunci wajib ganti sandi saat login pertama dan halaman mandiri `/admin/ganti-sandi-wajib` yang menolak penggunaan ulang sandi default `12345678` maupun sandi lama, lalu menerbitkan ulang sesi segar otomatis.
+  - Pada halaman **Akun Panitia**: tambah input/kolom **NIP**, otomatis memakai kata sandi default **`12345678`** saat kolom sandi dikosongkan pada tambah akun baru, lencana **Wajib Ganti Sandi**, saklar kontrol wajib ganti sandi, serta tombol **Reset Sandi (`12345678`)** yang mencabut seluruh sesi lama akun tersebut.
+
+### Diperbarui
+- **Login Panitia Mendukung Email & NIP:** Mengganti label tab **`Email & Sandi`** menjadi **`Username & Sandi`** dengan kolom `Email atau NIP Panitia`.
+
+## [1.13.0] - 2026-12-26
+
+### Ditambahkan
+- **Fitur Lupa Kata Sandi Panel Panitia via OTP WhatsApp (`admin_wa_password_reset_enabled`):**
+  - Menambahkan opsi saklar default nonaktif di **Pengaturan Sekolah → Tab OpenWA** untuk mengaktifkan pemulihan kata sandi panitia melalui OTP WhatsApp.
+  - Menambahkan rute privat terisolasi `/panitia/lupa-sandi` (2 langkah OTP + sandi baru saat aktif, atau panduan menghubungi Super Admin saat nonaktif) dengan *purpose* OTP terpisah, pembatasan laju permintaan, dan pencabutan otomatis seluruh sesi lama setelah sandi diganti.
+  - Menambahkan tautan **`Lupa kata sandi?`** pada halaman masuk panitia.
+
+## [1.12.0] - 2026-12-26
+
+### Ditambahkan
+- **Opsi Login Panitia / Admin dengan OTP WhatsApp (`admin_wa_otp_enabled`):**
+  - Menambahkan opsi saklar default nonaktif di **Pengaturan Sekolah → Tab OpenWA** untuk mengizinkan masuk panitia memakai kode OTP WhatsApp 6 digit.
+  - Menambahkan tab **`Username & Sandi` | `OTP WhatsApp`** pada halaman masuk panitia (otomatis tampil hanya bila opsi OTP panitia dan OpenWA keduanya aktif) dengan isolasi sesi & proteksi *anti-replay*.
+
+## [1.11.1] - 2026-12-26
+
+### Diperbarui
+- **Redesain UI Login Panel Administrasi:**
+  - Mengubah halaman masuk panitia menjadi tata letak **split-card eksekutif** selaras Adminty v3.6.0 dengan dukungan penuh Mode Terang & Gelap, tombol lihat/sembunyikan kata sandi, indikator Caps Lock aktif, dan tampilan mobile yang ringkas.
+
+## [1.11.0] - 2026-12-26
+
+### Ditambahkan
+- **Manajemen Penghapusan Riwayat Aktivitas Sistem (`audit.delete`):**
+  - Menambahkan izin granular baru **`audit.delete`** (default hanya aktif untuk **Super Admin**, dapat didelegasikan lewat **Role & Hak Akses**).
+  - Mendukung hapus satuan, hapus terpilih dengan saklar toggle (maks. 500 baris), dan modal **Bersihkan Log** (lebih lama dari X hari, sebelum tanggal tertentu, sesuai filter aktif, atau kosongkan semua dengan konfirmasi ketik `HAPUS`) dengan catatan ringkasan meta-audit tetap tersimpan.
+- **Komponen Pagination & Jumlah Baris Kustom Reusable:**
+  - Preset `10`, `25`, `50`, `100`, serta opsi **`Kustom...`** (`1–500`) otomatis tanpa tombol manual.
+
+### Diperbarui & Dioptimalkan
+- **Pagination Server-Side & Auto-Filter Responsif Tanpa Tombol Manual:**
+  - Diterapkan pada **Riwayat Aktivitas**, **Verifikasi Pendaftar** (tombol `Terapkan` manual dihapus & cakupan jurusan dipindah ke SQL), **Pembayaran**, **Akun Panitia**, **Daftar Ulang**, dan **Seleksi**.
+
+## [1.10.2] - 2026-12-26
+
+### Diperbaiki
+- **Kunci Modal & Popup dari Penutupan Tak Sengaja Saat Klik Area Luar:**
+  - Mengubah perilaku default [AppModal.tsx](file:///d:/1Laravel/spmb/resources/js/components/ui/AppModal.tsx) (`closeOnBackdrop = false`) sehingga seluruh modal formulir admin, dialog konfirmasi ([ConfirmDialog.tsx](file:///d:/1Laravel/spmb/resources/js/components/ui/ConfirmDialog.tsx)), maupun modal Riwayat Perubahan ([ChangelogModal.tsx](file:///d:/1Laravel/spmb/resources/js/components/ui/ChangelogModal.tsx)) **tidak lagi tertutup** saat pengguna mengklik atau menyeret kursor ke luar area modal, disertai umpan balik getar halus (`spmb-modal-static-pulse`) agar pengguna tahu penutupan dilakukan lewat tombol `×`, `Batal`, atau `Tutup`.
+  - Menerapkan proteksi yang sama pada popup [SweetAlertProvider.tsx](file:///d:/1Laravel/spmb/resources/js/components/ui/SweetAlertProvider.tsx).
+  - Menambahkan manajemen tumpukan modal (`openModalStack`) dan atribut `data-spmb-popover="open"` pada [CustomSelect.tsx](file:///d:/1Laravel/spmb/resources/js/components/ui/CustomSelect.tsx) serta [DateInput.tsx](file:///d:/1Laravel/spmb/resources/js/components/ui/DateInput.tsx) agar tombol `Escape` hanya menutup popover atau modal paling atas tanpa menutup modal induk di belakangnya.
+
+## [1.10.1] - 2026-12-26
+
+### Diperbaiki
+- **Ukuran Toggle Saklar Lebih Ramping & Proporsional:** Memperkecil ukuran [ToggleSwitch.tsx](file:///d:/1Laravel/spmb/resources/js/components/ui/ToggleSwitch.tsx) menjadi `32×18 px` (knop `12 px`) untuk ukuran standar dan `28×16 px` (knop `10 px`) untuk ukuran kecil (`sm`) agar tampil rapi dan selaras dengan tipografi Adminty, sementara area ketuk baris penuh pada `ToggleRow` tetap nyaman di layar HP.
+
+## [1.10.0] - 2026-12-26
+
+### Diperbarui & Dioptimalkan
+- **Penggantian Seluruh Ceklis dengan Toggle Saklar On/Off (`ToggleSwitch`):**
+  - Membuat komponen kustom [ToggleSwitch.tsx](file:///d:/1Laravel/spmb/resources/js/components/ui/ToggleSwitch.tsx) (`ToggleSwitch` & `ToggleRow`) berbasis murni Tailwind CSS v4 dengan `role="switch"`, dukungan keyboard (`Space`/`Enter`), animasi geser halus (`prefers-reduced-motion` aman), varian warna Adminty (`#01a9ac`, `#0ac282`, `#fe5d70`), Mode Terang & Mode Gelap, serta area sentuh baris penuh yang nyaman di layar HP (`360px–430px`).
+  - Mengganti seluruh **49 kontrol `<input type="checkbox">`** di **14 file UI** (Pengaturan Sekolah, Kelola Portal, Blok Alur & Periode, Kelola Formulir, Master Akademik/Jurusan/Jalur, Multi-Role & RBAC, Input Manual & Detail Pendaftar, Login Peserta & Panitia, serta field dinamis `Ya / Tidak` yang menampilkan teks singkat `Ya` / `Tidak` di samping saklar).
+  - Menyesuaikan redaksi *"Bila dicentang"* → *"Bila diaktifkan"* di Pengaturan Tema dan label tipe field menjadi `Saklar Ya / Tidak (Toggle)` (nilai internal database `checkbox` tetap kompatibel tanpa migrasi). Kotak centang cetak pulpen (`[ ]`) pada lembar formulir kertas tetap dipertahankan.
+
+## [1.9.1] - 2026-12-26
+
+### Diperbaiki
+- **Hapus Label "FORMULIR KOSONG" pada Halaman Cetak & PDF:** Menghilangkan teks `FORMULIR KOSONG` dari subjudul lembar cetak ([PrintableRegistrationForm.tsx](file:///d:/1Laravel/spmb/resources/js/components/spmb/PrintableRegistrationForm.tsx)) dan PDF native Rust ([documents.rs](file:///d:/1Laravel/spmb/src/actions/documents.rs)) sehingga langsung menampilkan `TAHUN AJARAN <aktif>`, serta menyelaraskan judul tab dan bilah alat halaman cetak ([RegistrationFormPrint.tsx](file:///d:/1Laravel/spmb/resources/js/pages/Print/RegistrationFormPrint.tsx)) menjadi `Formulir Pendaftaran SPMB`.
+
+## [1.9.0] - 2026-12-26
+
+### Ditambahkan
+- **Pengaturan Font & Tipografi Portal Publik Lengkap (100% Offline):**
+  - Menambahkan 4 paket font lokal baru via `@fontsource` (`Montserrat`, `Nunito`, `Roboto`, `Merriweather`, bobot `400–800`) melengkapi `Open Sans`, `Plus Jakarta Sans`, `Poppins`, `Inter`, dan `Editorial Serif`.
+  - Pemisahan penuh **Font Judul (Heading)** dan **Font Isi (Body)**, ukuran teks isi granular (`13–18px`), skala judul (`88%–122%`), ketebalan judul (`600/700/800`), jarak baris, spasi huruf judul, **4 preset pasangan font 1-klik**, serta tombol reset.
+  - Fitur **unggah font kustom lokal** (`.woff2`, `.ttf`, `.otf`, validasi *magic bytes* ketat, maks 2 MB) untuk slot Judul & Isi melalui endpoint `/admin/portal-manager/fonts` dan penyajian `/branding/portal-font/{slot}`.
+  - Penerapan tipografi konsisten ke `/`, `/cek-status`, `/verifikasi/{token}`, serta opsional ke `/daftar`, `/login`, dan `/lupa-sandi`.
+- **Fitur Simpan PDF & Cetak Langsung Formulir Terisi (Peserta & Panitia):**
+  - Generator PDF native Rust multi-halaman (`pdf-writer`) hemat kertas A4/F4 dengan pembungkus teks presisi, Pas Foto 3×4 sejajar, seluruh field aktif (sistem & kustom) sesuai `form_fields`, ceklis berkas 2 kolom, pernyataan, kode QR verifikasi, dan blok tanda tangan yang tidak terpotong antarhalaman.
+  - Tersedia di Portal Calon Murid (`/portal/registrations/{id}/form-print` & `form.pdf`) maupun Detail Verifikasi Panitia (`/admin/registrations/{id}/form-print` & `form.pdf`) dengan penegakan isolasi kepemilikan & *major scoping*.
+- **Fitur Cetak & Simpan Formulir Kosongan (Offline / Loket Sekolah):**
+  - Tersedia di **Kelola Formulir** & **Daftar Pendaftar** (serta sakelar opsional `/formulir-kosong` & `/formulir-kosong.pdf` untuk portal publik, default nonaktif). Menampilkan kotak centang `[ ]` rapi untuk gelombang, jalur, jurusan, serta field `select`/`radio`/`checkbox`.
+- **Kustomisasi Kop Surat & Logo Cetak Formulir (Tab 4 Kelola Formulir):**
+  - Mendukung 3 mode Kop Surat (**Kop Resmi Terstruktur** dengan 0/1/2 logo kiri/kanan + 4 baris teks + garis pembatas ganda/tunggal/aksen, **Gambar Kop Surat Utuh**, dan **Header Ringkas Hemat Tinta**), pilihan kertas **A4 / F4**, kepadatan **Hemat Kertas / Standar**, judul/subjudul, visibilitas elemen, jumlah kolom tanda tangan (`2`/`3`), kota & label tanda tangan, catatan kaki, serta pratinjau langsung.
+  - Menambahkan migrasi PostgreSQL 19+ `2026_12_26_000100_add_v19_portal_typography_and_print_form_config.rs` (`portal_typography_json` & `print_form_config_json`).
+- **Auto-Migrasi Aman pada Launcher Lokal (`start-local.ps1`):** Menjalankan `spmb.exe migrate` secara otomatis (idempoten) setiap kali server lokal dijalankan atau di-rebuild (dapat dilewati dengan `-SkipMigrate`) agar pembaruan skema database tidak lagi terlewat.
+
+## [1.8.7] - 2026-12-26
+
+### Ditambahkan
+- **10 Contoh FAQ SPMB Lengkap (Default & Tombol Sekali Klik di Kelola Portal):**
+  - Memperkaya daftar FAQ bawaan pada `PortalContent::current()` menjadi 10 pertanyaan relevan yang mencakup seluruh fitur Portal SPMB (biaya pendaftaran gratis, daftar tanpa email, metode masuk WA/NISN/Email/OTP, lupa kata sandi, berkas persyaratan, format & ukuran unggahan, ubah/revisi data, bantuan kendala online & loket sekolah, Kartu Pendaftaran PDF ber-QR, serta cek status & pengumuman yang otomatis tersembunyi bila fitur pengumuman nonaktif).
+  - Menambahkan tombol **Tambah Contoh FAQ SPMB** pada tab **Helpdesk & FAQ** di **Kelola Halaman Portal** yang menyisipkan contoh FAQ yang belum ada (maksimal 15 item, tanpa menimpa FAQ yang sudah dibuat sekolah, serta otomatis melewati item pengumuman saat fitur pengumuman nonaktif), lengkap dengan penanda status penyembunyian FAQ pengumuman.
+
+## [1.8.6] - 2026-12-26
+
+### Diperbaiki & Dioptimalkan
+- **Penyembunyian Menyeluruh "Pengumuman Hasil Seleksi" Saat Fitur Pengumuman Dinonaktifkan:**
+  - Menambahkan filter non-destruktif pada backend (`src/models/portal.rs` & `src/http/handlers/welcome.rs`) dan pengaman ganda di frontend ([PortalTimeline.tsx](file:///d:/1Laravel/spmb/resources/js/components/portal/PortalTimeline.tsx), [PortalHeroSlider.tsx](file:///d:/1Laravel/spmb/resources/js/components/portal/PortalHeroSlider.tsx)) sehingga saat `announcement_feature_enabled` dimatikan:
+    - **Linimasa Pelaksanaan SPMB** menyembunyikan tonggak *Pengumuman Hasil Seleksi* dan menomori ulang label generik `Tahap N` secara berurutan tanpa lompatan.
+    - **Hero Slider** menyembunyikan slide yang berfokus pada *Pengumuman / Cek Status* (selama masih ada slide lain) serta mengamankan tombol CTA primer maupun sekunder agar tidak mengarah ke `/cek-status`.
+    - **Alur Pendaftaran** menyesuaikan langkah gabungan *Pengumuman & Daftar Ulang* menjadi *Daftar Ulang Murid Baru* dan menyembunyikan langkah khusus pengumuman.
+    - **FAQ** menyembunyikan pertanyaan yang mengarahkan pengunjung ke *Cek Status & Pengumuman* atau *Pengumuman Hasil Seleksi*.
+  - Seluruh data asli sekolah tetap tersimpan utuh di database dan tampil kembali otomatis jika fitur diaktifkan lagi; Panel Kelola Portal juga menampilkan penanda bila suatu item sedang disembunyikan di portal publik serta menyesuaikan tombol *Isi Otomatis dari Gelombang Aktif*.
+
+## [1.8.5] - 2026-12-25
+
+### Diperbaiki & Dioptimalkan
+- **Ikon Berwarna & Penyederhanaan Linimasa Pelaksanaan SPMB:** Menghapus legenda status *Selesai / Berlangsung / Mendatang* serta lencana *Aktif* yang tidak diperlukan pada seksi **Linimasa Pelaksanaan SPMB**, mengganti ikon centang/lingkaran abu-abu menjadi ikon vektor berwarna pada seluruh tahapan (gradasi Teal, Emerald, Oranye, Biru Cyan, dan Coral) dilengkapi garis penghubung bergradasi, garis aksen atas pada setiap kartu, serta penyelarasan kolom editor tab **Linimasa** di Panel Kelola Portal (tanpa mengubah skema database).
+
+## [1.8.4] - 2026-12-25
+
+### Diperbaiki & Dioptimalkan
+- **Kompatibilitas Penuh Linux Docker Production & Reverse Proxy HTTPS:**
+  - Memperbarui `docker/Dockerfile` agar menyalin `CHANGELOG.md` (wajib saat kompilasi `version.rs`) serta `lang/` (wajib saat runtime untuk lokalisasi validasi Bahasa Indonesia), menambahkan direktori `/app/storage/framework`, variabel `APP_LOCALE=id` & `SERVER_HOST`/`SERVER_PORT`, serta meningkatkan `HEALTHCHECK` untuk memverifikasi endpoint `GET /up` (`200 OK`).
+  - Memperbarui `docker/docker-compose.yml` untuk mengunci binding port PostgreSQL ke `127.0.0.1` (tidak terekspos ke internet publik), menetapkan `APP_DEBUG=false`, `APP_LOCALE=id`, dan `TRUSTED_PROXIES` bawaan jaringan Docker/LAN.
+  - Mengaktifkan `middleware.trust_proxies(...)` di `src/app.rs` agar deteksi IP klien (`request.ip()` untuk *rate limiting* dan `audit_logs`) akurat di balik Nginx/Caddy/Traefik/Cloudflare Tunnel, serta menjadikan flag `Secure` pada cookie `spmb_admin_session` adaptif otomatis terhadap HTTPS (`APP_URL=https://...` / `SESSION_SECURE_COOKIE`).
+- **Perbaikan Skrip Lokal Windows & Build Trigger:** Memperbaiki [start-local.ps1](file:///d:/1Laravel/spmb/start-local.ps1) agar memakai variabel `SERVER_HOST`/`SERVER_PORT` dan flag resmi `--host`/`--port`, memperbarui `build.rs` untuk memantau `CHANGELOG.md` & `lang/`, serta melengkapi `.env.example` dan pengujian otomatis kompatibilitas environment.
+
+## [1.8.3] - 2026-12-25
+
+### Ditambahkan & Diperbaiki
+- **Panel Kustomisasi Langsung `/daftar` & `/login` di Kelola Formulir:** Menambahkan editor langsung di tab **2. Kustomisasi Formulir & Opsi Daftar/Login** untuk judul/subjudul `/daftar`, **label, placeholder, dan teks bantuan** kolom **Nama Lengkap**, **Asal Sekolah**, **Nomor WhatsApp**, **NISN**, dan **Email** (tersinkronisasi otomatis ke tabel `form_fields`), serta judul/subjudul/placeholder identitas halaman `/login`.
+- **Tampilan Placeholder & Badge `/daftar` di Tabel Kelola Formulir:** Tab **1. Daftar & Susun Field** kini menampilkan teks `Placeholder` langsung di setiap baris field dan memberi lencana `Tampil di /daftar` pada kolom yang terpakai di halaman pembuatan akun.
+- **Pratinjau Live Halaman `/daftar`:** Tab **3. Pratinjau Interaktif Formulir Utuh** kini ikut mempratinjau tampilan `/daftar` secara langsung beserta label, placeholder, dan teks bantuannya.
+- **Sinkronisasi Teks Bantuan di Portal & Input Manual:** Memastikan `fieldHelp` & `fieldPlaceholder` untuk `previous_school_name` aktif konsisten di `/portal` dan `/admin/registrations/create`.
+
+## [1.8.2] - 2026-12-25
+
+### Diperbaiki & Dioptimalkan
+- **Sinkronisasi Dinamis Label & Placeholder Halaman `/daftar`:** Menghapus placeholder nama sekolah spesifik yang sempat tertulis statis pada kolom **Asal Sekolah** di halaman `/daftar` dan menyambungkan label, placeholder, serta teks bantuan kolom **Nama Lengkap**, **Asal Sekolah**, **Nomor WhatsApp**, dan **NISN** pada `/daftar` langsung ke pengaturan **Kelola Formulir** (`form_fields`).
+
+## [1.8.1] - 2026-12-25
+
+### Diperbaiki & Dioptimalkan
+- **Kartu Pengganti Statistik Portal (Tetap 4 Kartu Simetris):** Saat opsi *Tampilkan Angka Daya Tampung / Kuota* dinonaktifkan, kartu ke-1 (teal) pada blok *Statistik Singkat SPMB* di halaman portal publik otomatis menampilkan jumlah **Program Unggulan** sekolah sehingga tampilan tetap seimbang 4 kartu di desktop (`4×1`) dan mobile (`2×2`).
+
+## [1.8.0] - 2026-12-25
+
+### Ditambahkan
+- **Login Fleksibel Calon Murid (WhatsApp / NISN / Email) & Registrasi Ramah Sekolah Pedesaan:** Calon murid kini dapat mendaftar cukup dengan Nama Lengkap, Asal Sekolah (SMP/MTs), Nomor WhatsApp aktif, dan Kata Sandi — tanpa wajib memiliki email (email bersifat opsional dan dapat diatur dari panel Kelola Formulir). Halaman masuk mendukung Nomor WhatsApp (`08...` / `628...`), NISN 10 digit, maupun Email.
+- **Login OTP WhatsApp & Lupa Kata Sandi (`/lupa-sandi`) via OpenWA:** Penambahan tab masuk tanpa sandi menggunakan kode OTP 6 digit via OpenWA (hash HMAC-SHA256, masa berlaku 5 menit, jeda kirim ulang 60 detik, batas 5 percobaan) serta alur reset kata sandi mandiri berbasis OTP WhatsApp lengkap dengan cadangan tombol Helpdesk WA sekolah.
+- **Reset Sandi Akun Peserta oleh Panitia:** Penambahan kartu **Reset Sandi Akun Peserta** pada halaman detail verifikasi pendaftar (`/admin/registrations/{id}`) untuk membantu peserta yang lupa kata sandi, lengkap dengan opsi kirim sandi otomatis ke WhatsApp, tampilan sandi sementara siap salin, pembatasan jurusan (`scoped_major_id`), dan pencatatan `audit_logs`.
+- **Opsi Nonaktifkan Fitur Pengumuman Hasil di Portal Publik:** Sakelar `announcement_feature_enabled` beserta editor **Kartu Informasi Pengganti Hero** pada menu **Kelola Halaman Portal**; saat dinonaktifkan, seluruh tautan dan kotak *Cek Pengumuman* pada Navbar, Hero Slider, Promo Banner, Footer, Helpdesk WA, dan `/cek-status` digantikan secara bersih oleh kartu informasi layanan pendaftaran, jadwal gelombang, dan pilihan jurusan.
+- **Kustomisasi Formulir Menyeluruh (`/admin/form-fields`):** Pembaruan halaman Kelola Formulir menjadi 3 tab (Daftar & Kustomisasi Field dengan lebar kolom `1/3`, `1/2`, `Penuh`, tipe angka ketat `digits`/`phone`/`email`, panjang min/maks, urutan naik/turun, dan *Visual Option Builder*; Pengaturan Teks Formulir, Registrasi & Login; serta Pratinjau Formulir Interaktif Langsung).
+- **Lokalisasi Validasi 100% Bahasa Indonesia (`lang/id.json`):** Penerbitan dan penerjemahan seluruh pesan validasi bawaan ke Bahasa Indonesia melalui middleware `localize_app` disertai penonaktifan tooltip bawaan browser (`noValidate`) di seluruh formulir aplikasi.
+
+### Diperbaiki & Dioptimalkan
+- **Kalender Langsung Terbuka di `DateInput`:** Mengklik atau memfokuskan area mana pun pada kolom tanggal langsung membuka pemilih kalender interaktif (tidak perlu mengklik ikon secara terpisah), kolom dibuat `readOnly` untuk mencegah salah ketik, serta dilengkapi pemilih cepat Bulan dan Tahun langsung di header kalender.
+- **Validasi Angka Ketat Anti Salah Ketik (`NumericInput` + `digits.rs`):** Memblokir huruf, spasi, dan simbol baik saat mengetik maupun tempel (*paste*) di frontend sekaligus menegakkan validasi ketat di backend untuk NIK (16 digit), NISN (10 digit), NPSN (8 digit), Nomor Telepon/WhatsApp (9–15 digit), dan Tahun Lulus (4 digit).
+- **Redesain Modern Halaman `/daftar` & `/login` + Field Asal Sekolah:** Perombakan total UI/UX halaman Daftar dan Masuk dengan tata letak *split-card* modern yang selaras dengan identitas Portal Web SPMB, penambahan kolom wajib **Asal Sekolah (SMP/MTs)** pada halaman `/daftar` yang terisi otomatis ke formulir `/portal`, serta pengoptimalan responsif layar HP (`360px–430px`).
+
+## [1.7.1] - 2026-12-25
+
+### Diperbaiki & Dioptimalkan
+- **Perilaku Independen Navbar Lapisan 1 Portal:** Memisahkan bilah atas kontak & media sosial (Lapisan 1) dari kontainer *sticky* Lapisan 2 sehingga Lapisan 1 langsung tergulir tersembunyi saat halaman mulai digulir dan tidak ikut muncul kembali di tengah halaman bersama Lapisan 2.
+- **Ukuran Ikon, Tipografi & Warna Latar Navbar Lapisan 1:** Memperbesar ikon kontak (WhatsApp & Email) dan tombol ikon media sosial agar proporsional dan nyaman disentuh, serta mengganti latar hitam pekat menjadi gradasi biru-teal harmonis sesuai palet Portal SPMB pada Mode Terang maupun Mode Gelap.
+
+## [1.7.0] - 2026-12-25
+
+### Ditambahkan
+- **Isolasi Penuh Login & Sesi Admin/Panitia vs Peserta:** Memisahkan jalur masuk privat panitia pada `/panitia/auth` (halaman khusus bergaya Adminty + cookie terenkripsi terpisah `spmb_admin_session` dengan *fingerprint* HMAC-SHA256) dari jalur publik calon murid pada `/login` & `/daftar`, memungkinkan login simultan Admin dan Peserta di satu browser tanpa saling menimpa atau mengalihkan paksa.
+- **Rute Logout, Preferensi Tema & Unduhan Berkas Khusus Admin:** Menambahkan `POST /admin/logout`, `PUT /admin/preferences/theme`, serta rute unduhan berkas & PDF khusus admin (`/admin/registrations/{id}/card.pdf`, `/admin/registrations/{id}/skl.pdf`, `/admin/documents/{id}`) yang menegakkan pembatasan jurusan (`scoped_major_id`).
+
+### Diperbaiki & Dioptimalkan
+- **Perbaikan Pengalihan Saat Admin Menguji Pendaftaran di Portal:** Admin yang sedang aktif di Panel Admin kini dapat membuka portal publik (`/`), mendaftar di `/daftar`, masuk di `/login`, dan menguji `/portal` tanpa diarahkan kembali ke `/admin`.
+- **Isolasi Ketat Kredensial, Rate Limit & Session Last View:** Menolak kredensial lintas jalur secara netral tanpa membocorkan status admin maupun URL `/panitia/auth`, memisahkan bucket *rate limit* login panitia vs peserta, memisahkan pelacakan `session lastview`, serta mencabut cookie admin secara otomatis saat akun dinonaktifkan atau kata sandi diubah.
+
+## [1.6.1] - 2026-12-25
+
+### Diperbaiki & Dioptimalkan
+- **Penyelarasan Visual Blok Alur, Periode & Program Unggulan:** Menyelaraskan warna, gradien, radius sudut, garis aksen atas, *header* bagian, dan dukungan Mode Terang/Gelap pada blok **Alur & Periode Pendaftaran** (dua kartu sama tinggi dengan tema navy–teal–emerald senada Hero) serta kartu **Program Unggulan** agar 100% menyatu dengan bahasa desain Portal Web SPMB.
+
+## [1.6.0] - 2026-12-25
+
+### Ditambahkan
+- **Blok Alur & Periode Pendaftaran (Spotlight):** Seksi berlatar hijau zamrud geometris dengan kartu **Alur Pendaftaran** kuning emas (langkah bernomor `01`, `02`, `03`, ... serta kotak catatan **Materi Observasi**) berdampingan dengan kartu **Periode Pendaftaran** (penanda titik & garis vertikal berwarna, rentang tanggal, serta lencana promo/informasi opsional per gelombang).
+- **Kartu Program Unggulan:** Daftar program unggulan bernomor bulat lembut (`1`, `2`, `3`, `4`, ...) dengan ikon bintang vektor dan dukungan subjudul/deskripsi opsional.
+- **Tab Pengelolaan Baru di Kelola Halaman Portal (`Alur, Periode & Program`):** Seluruh judul, langkah alur, poin materi observasi, daftar periode beserta warna penanda & lencana promo (dilengkapi tombol ambil otomatis dari gelombang aktif), serta daftar Program Unggulan dapat diatur sepenuhnya dari Panel Admin.
+
+## [1.5.1] - 2026-12-25
+
+### Diperbaiki
+- **Kontras Teks Sekunder Portal Mode Terang:** Mempertajam warna teks abu-abu sekunder pada seluruh halaman Portal Publik (Beranda, Banner, Linimasa, Jurusan, Jalur, FAQ, Footer, Helpdesk, Cek Pengumuman, dan Verifikasi QR) dari `#919aa3` menjadi `#4b5a70` sehingga jauh lebih jelas dan nyaman dibaca pada Mode Terang.
+
+## [1.5.0] - 2026-12-25
+
+### Ditambahkan
+- **Kustomisasi Jenis & Ukuran Font Portal:** Pemilihan font lokal 100% offline (*Open Sans*, *Plus Jakarta Sans*, *Poppins*, *Inter*, *Editorial Serif*) dan skala ukuran (*Ringkas*, *Standar*, *Nyaman*, *Besar*) langsung dari menu Kelola Halaman Portal lengkap dengan pratinjau langsung.
+- **Pilihan Gaya Kartu Statistik Portal:** Opsi **Warna-Warni Gradien** (selaras kartu statistik Panel Admin) atau **Polos / Solid Minimalis** untuk kartu *Statistik Singkat SPMB*.
+- **Opsi Tampilkan / Sembunyikan Daya Tampung:** Sakelar khusus untuk menyembunyikan angka kuota/kursi dan matriks kuota sambil menonjolkan daftar **Program Jurusan / Peminatan** sebagai fokus utama.
+- **Linimasa (*Timeline*) Modern & Minimalis:** Bagian linimasa pelaksanaan SPMB berdesain horizontal bersih di layar desktop dan vertikal rapi di ponsel, lengkap dengan tombol pengisian otomatis dari jadwal gelombang aktif.
+- **Widget Helpdesk WhatsApp Portal:** Tombol mengambang berlogo vektor resmi WhatsApp dengan panel pilihan topik cepat, jam layanan panitia, dan tautan pesan otomatis — tertata rapi di bawah tombol *Kembali ke Atas*.
+- **Navbar Portal 2 Lapisan & Smart Auto-Hide:** Lapisan 1 menampilkan nomor WhatsApp, email sekolah, dan ikon media sosial yang dapat diatur dari panel Kelola Halaman Portal; seluruh navbar otomatis tersembunyi halus saat digulir ke bawah dan muncul kembali saat digulir ke atas.
+
+### Diperbaiki & Dioptimalkan
+- **100% Ikon Web Vektor (Tanpa Emoji):** Seluruh ikon WhatsApp, media sosial, dan panah navigasi menggunakan ikon vektor murni tanpa karakter emoji maupun panah teks.
+- **Optimasi Responsif Desktop HD, Full HD & Mobile:** Kalibrasi tinggi Hero *above-the-fold* untuk layar laptop HD (`1280×720` / `1366×768`), kontainer adaptif lega untuk monitor Full HD (`1920×1080+`), serta penataan sentuh bebas *overflow* di layar ponsel (`360px–430px`).
+
+## [1.4.0] - 2026-12-25
+
+### Ditambahkan
+- **Tombol Kembali ke Atas (*Back to Top*):** Tombol mengambang di pojok kanan bawah dilengkapi cincin indikator progres gulir halaman, animasi muncul/sembunyi halus setelah halaman digulir, gulir mulus ke bagian atas, dukungan mode terang/gelap, serta otomatis tersembunyi saat mencetak dokumen.
+
+## [1.3.3] - 2026-12-25
+
+### Diperbaiki & Dioptimalkan
+- **Privasi Riwayat Perubahan (Changelog):** Menghapus tampilan tombol versi & modal catatan perubahan dari halaman Portal Publik dan Portal Calon Murid, serta membatasi pengiriman data riwayat perubahan hanya pada rute Panel Admin yang terautentikasi.
+
+## [1.3.2] - 2026-12-25
+
+### Diperbaiki & Dioptimalkan
+- **Stabilitas Tinggi Hero Slider (Zero Layout Shift):** Mengunci tinggi area konten Hero Slider mengikuti *slide* tertinggi menggunakan tata letak tumpuk presisi disertai tinggi minimum konsisten dan transisi *crossfade* halus, sehingga ukuran slider tetap stabil dan tampilan halaman tidak naik-turun saat berganti *slide* di desktop maupun layar HP.
+
+## [1.3.1] - 2026-12-25
+
+### Diperbaiki
+- **Lapisan Kartu Statistik di Bawah Hero Slider:** Mengisolasi *stacking context* Hero Slider (`isolate z-0`) dan menaikkan lapisan konten utama (`relative z-20`) sehingga 4 kartu statistik melayang di bawah slider tampil utuh dan tidak tertutup oleh latar slider di desktop maupun layar HP.
+
+## [1.3.0] - 2026-12-25
+
+### Ditambahkan
+- **Hero Slider Multi-Slide Dinamis:** Karosel modern berlebar penuh di bagian atas Portal Web dengan dukungan hingga 12 slide, latar foto sekolah unggahan lokal maupun 4 tema warna bawaan, pemutaran otomatis berindikator progres, jeda saat diarahkan kursor, dukungan usap sentuh layar HP, serta panel status gelombang aktif dan pencarian pengumuman cepat.
+- **Banner Informasi & Promosi Dinamis:** Bagian banner visual baru di halaman depan dengan tata letak adaptif (1 banner lebar atau grid multi-banner modern), unggah gambar lokal per banner, lencana kategori, deskripsi, dan tombol aksi cepat.
+- **Pembaruan Fitur Kelola Halaman Portal:** Antarmuka pengelolaan 5 tab (Hero Slider, Banner Informasi, Pengumuman & Bagian, Alur & Keunggulan, serta FAQ & Kontak) dengan tambah/ubah/hapus slide dan banner, unggah foto per item, pengaturan interval otomatis, serta pilihan ikon kartu keunggulan.
+
+### Diperbaiki & Dioptimalkan
+- **Redesain Total Portal Web Modern:** Perombakan menyeluruh halaman utama portal, Cek Status Pengumuman, dan Verifikasi QR dengan bilah navigasi modern & menu laci mobile, kartu statistik melayang, alur pendaftaran bertahap, jadwal gelombang berindikator aktif, tampilan ganda Kartu Jurusan & Matriks Kuota, visualisasi bobot penilaian per jalur, bagian FAQ & layanan panitia, serta footer multi-kolom.
+- **Privasi Penuh Panel Admin:** Menghapus seluruh tombol pintasan menuju panel admin dari halaman portal publik, menetralkan tampilan halaman masuk, serta memblokir tautan tombol portal ke area administrasi.
+
+## [1.2.1] - 2026-12-25
+
+### Ditambahkan
+- **Preloader Adminty v3.6.0 (`.theme-loader` / `.ball-scale`):** Animasi dua cincin berputar teal `#01a9ac` & hijau `#0ac282` yang langsung tampil sejak `0ms` pada template root (menyesuaikan Mode Terang/Gelap) lalu memudar mulus (`480ms`) saat halaman siap, menghilangkan efek *blink* saat reload browser di Panel Admin maupun Portal.
+- **Overlay Vertical Scrollbar Halus Auto-Hide (`OverlayScrollArea`):** Menggantikan *scrollbar* bawaan Windows pada menu sidebar dan panel pengaturan tampilan dengan *overlay scrollbar* ramping (`4px`) yang mengambang di tepi kanan tanpa menggeser lebar menu, muncul mulus saat di-hover/digulir, dan otomatis bersembunyi saat tidak ada aktivitas.
+- **Skrip Starter Lokal Windows:** Penambahan `start-local.bat` dan `start-local.ps1` untuk menjalankan server lokal secara mandiri.
+
+### Diperbaiki & Dioptimalkan
+- **Animasi & Motion Referensi Adminty v3.6.0:** Menyelaraskan kurva transisi pada *morph search* bilah atas (`300ms` ekspansi mulus), indikator aktif & efek hover tautan sidebar (`300ms ease-in-out`), animasi buka/tutup kartu `AdmintyCard` & akordion FAQ (`340ms` smooth collapse), rotasi halus ikon pengaturan (`1.3s`) dan *slide drawer* (`500ms`), serta animasi naik batang *sparkline* pada 4 kartu KPI.
+
+## [1.2.0] - 2026-12-25
+
+### Ditambahkan
+- **Sweet Alert Login:** Dialog selamat datang beranimasi centang SVG kustom saat pengguna (Panitia/Admin maupun Calon Murid) berhasil masuk, terintegrasi mulus dengan `Session Last View`.
+- **Notifikasi Floating Toast Pojok Atas:** Tumpukan toast mengambang di pojok kanan atas (responsif penuh di layar HP) dengan animasi masuk/keluar, *progress bar* hitung mundur, dan dukungan varian `success`, `error`, `warning`, serta `info`.
+- **Format Tanggal & Waktu Regional Indonesia:** Pengaturan regional terpusat (`id-ID` = `dd/mm/yyyy`, jam 24 jam `HH:mm`, zona waktu `WIB`/`WITA`/`WIT`, dan penamaan bulan/hari Bahasa Indonesia) diterapkan merata di antarmuka web, kalender kustom `DateInput`, ekspor Excel `.xlsx`, dan dokumen PDF.
+- **Input Manual Siswa Baru (Panitia):** Fitur pendaftaran *walk-in* langsung dari panel panitia (`GET /admin/registrations/create`, `POST /admin/registrations`) beserta opsi unggah berkas oleh panitia, dukungan pembatasan jurusan (`scoped_major_id`), dan pencatatan `audit_logs`.
+- **Kelola Form pada Formulir:** Panel manajemen formulir dinamis (`/admin/form-fields`) untuk mengatur tampil/wajib field bawaan serta menambah, mengubah, mengurutkan, dan menghapus field kustom (`text`, `textarea`, `number`, `date`, `select`, `radio`, `checkbox`) yang otomatis aktif di Portal Calon Murid dan Input Manual Panitia.
+- **Logo Sekolah & Logo Aplikasi SPMB:** Unggahan terpisah Logo Sekolah (Kop Surat PDF, Portal Publik, halaman Masuk/Daftar) dan Logo Aplikasi SPMB (Sidebar, Navbar, Favicon) yang tersimpan dan disajikan 100% lokal (`/branding/{kind}`).
+- **Kelola Halaman Portal (CMS):** Panel admin (`/admin/portal-manager`) untuk mengelola Hero & Banner lokal, Info Pengumuman atas, tampilan blok halaman, Alur Pendaftaran, Keunggulan Sekolah, FAQ interaktif, jam layanan, dan kontak portal publik `/`.
+- **Permission RBAC Granular Baru:** `registrations.create`, `form_fields.manage`, dan `portal.manage`.
+
+### Diperbaiki & Dioptimalkan
+- **Navigasi & Reload Anti-Blink:** Mengonversi seluruh Panel Admin ke Inertia Persistent Layout dengan *prefetch* tautan sidebar, transisi konten halus (`180ms`), dan *inline critical theme CSS* pada template root agar bebas kilatan saat pindah menu maupun `F5`.
+- **Animasi In/Out Modal & Popup:** Menambahkan siklus animasi masuk dan keluar (`200ms`) pada `AppModal`, `ConfirmDialog`, `ChangelogModal`, `SweetAlert`, `Toast`, `CustomSelect`, `DateInput`, serta dropdown navbar.
+- **Optimasi Database & Keamanan:** Index komposit baru pada `form_fields(section, is_visible, sort_order)` dan `registrations(input_source, created_at)`, validasi ketat *magic bytes* gambar raster (`PNG`/`JPG`/`WEBP`, anti-SVG XSS), serta proteksi `request.prefetch()` pada `track_last_view`.
+
+## [1.1.0] - 2026-12-25
+
+### Ditambahkan
+- **Session Last View:** Penyimpanan halaman terakhir pengguna pada Session dan database (`user_preferences.last_visited_url`) dengan pemulihan otomatis saat login kembali, dilengkapi validasi keamanan anti *open redirect* dan pembatasan sesuai peran.
+- **Komponen Antarmuka Kustom (Tanpa Kontrol Bawaan Browser):**
+  - `CustomSelect` dengan portal mengambang, pencarian cepat, navigasi keyboard, dan dukungan Mode Terang/Gelap.
+  - `AppModal` terpadu dengan penguncian gulir, tombol `Escape`, dan tata letak responsif layar HP.
+  - `ConfirmDialog` (`useConfirm`) berbasis Promise untuk menggantikan seluruh dialog konfirmasi bawaan browser.
+- **Sistem Versi & Modal Riwayat Perubahan:** Penampilan nomor versi aplikasi (`v1.1.0`) di Panel Admin dan Portal Calon Murid lengkap dengan modal Catatan Pembaruan.
+- **Optimasi Database & Keamanan:** Penambahan 5 composite index PostgreSQL 19 untuk antrean verifikasi, seleksi, pembayaran, dan daftar ulang; eliminasi N+1 query pada detail pendaftar dan cek status publik; header keamanan (`CSP`, `Referrer-Policy`, `Permissions-Policy`); serta *rate limiting* pada pendaftaran akun dan pencarian status publik.
+
+### Diperbaiki
+- **Optimasi Tampilan Mobile / Layar HP (`360px–430px`):** Menampilkan tombol ganti tema dan menu profil/keluar di bilah atas mobile pada Panel Admin, memperbaiki posisi pegangan panel pengaturan tampilan di layar sempit, dan membuat stepper formulir calon murid mendukung gulir sentuh yang rapi.
+- **Penggantian Total Kontrol Bawaan Browser:** Mengganti seluruh 21 elemen `<select>`, 9 `window.confirm()`, dan 7 modal inline di seluruh halaman Admin & Portal Pendaftar.
+
+## [1.0.0] - 2026-12-25
+
+### Ditambahkan
+- **Portal Publik & Pendaftaran Calon Murid:** Landing page jadwal gelombang & kuota real-time, wizard pendaftaran bertahap (default Gratis `Rp 0`, modul pembayaran opsional otomatis muncul saat diaktifkan), unggah berkas privat, cek status publik, dan verifikasi keaslian kartu QR.
+- **Panel Admin SPMB (Multi-Role & Multi-Admin):** Dashboard penerimaan murid baru, manajemen Tahun Ajaran, Gelombang, Jurusan, Jalur Dinamis, Matriks Kuota, Syarat Berkas, dan Komponen Penilaian.
+- **Verifikasi Panitia, Penilaian, Mesin Perangkingan & Daftar Ulang:** Antrean verifikasi berkas (mendukung pembatasan jurusan untuk Operator Jurusan), input nilai berbobot, simulasi & finalisasi perangkingan deterministik (termasuk limpahan Pilihan #2), verifikasi pembayaran opsional, serta konfirmasi & pengesahan daftar ulang.
+- **Dokumen Resmi & Notifikasi WhatsApp:** Pembuatan Kartu Bukti Pendaftaran PDF, Surat Keterangan Lulus PDF, Buku Kerja Excel `.xlsx` 3-sheet, Laporan Rekap Panitia PDF, serta integrasi OpenWA (LAN/domain publik) lengkap dengan API Key terenkripsi, editor template, dan log pengiriman.
+- **Kontrol Tema Terang/Gelap Mandiri & 100% Aset Lokal:** Sistem tema independen dari pengaturan perangkat dengan script anti-FOUC serta bundel aset 100% offline.

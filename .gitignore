@@ -1,0 +1,40 @@
+*.log
+.DS_Store
+Thumbs.db
+
+# Environment & secrets (keep templates only)
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+
+# Machine-local Cargo & IDE configs
+/.cargo/config.local.toml
+/.codex
+/.cursor/
+/.idea
+/.nova
+/.vite
+/.vscode
+/.zed
+
+# Build outputs & dependencies
+/bootstrap/ssr
+/node_modules
+/public/build
+/public/hot
+/target
+
+# Runtime storage (keep folder structure markers)
+/storage/framework/*
+!/storage/framework/.gitignore
+
+# Local generated knowledge graph (rebuildable via `graphify .`)
+/graphify-out/
+
+# Local AI agent rules & skills (keep public repo clean)
+/.agents/
+/AGENTS.md
+/CLAUDE.md
