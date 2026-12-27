@@ -66,6 +66,26 @@ pub struct UpdateRegistrationStatusInput {
 }
 
 #[laravel::input]
+#[validate(authenticated)]
+pub struct AcceptRegistrationDirectInput {
+    pub accepted_major_id: u64,
+    #[validate(max_length(500))]
+    pub admin_note: Option<String>,
+    #[serde(default)]
+    pub allow_over_quota: bool,
+}
+
+#[derive(Serialize)]
+struct AvailableMajorQuotaOption {
+    id: u64,
+    code: String,
+    name: String,
+    quota: i32,
+    accepted_count: u64,
+    is_applicant_choice: bool,
+}
+
+#[laravel::input]
 pub struct ScoreEntryInput {
     pub scoring_component_id: u64,
     pub raw_value: Decimal,
@@ -201,7 +221,12 @@ pub async fn index(
         base_query = base_query.filter(Registration::track_id.eq(track_id));
     }
     if let Some(ref st) = status_clean {
-        base_query = base_query.filter(Registration::status.eq(st.as_str()));
+        if st == "accepted_all" {
+            base_query =
+                base_query.filter(Registration::status.eq("accepted") | Registration::status.eq("reregistered"));
+        } else {
+            base_query = base_query.filter(Registration::status.eq(st.as_str()));
+        }
     }
     if let Some(ref needle) = q_clean {
         base_query = base_query.filter(
@@ -443,6 +468,30 @@ pub async fn show(Authenticated(user): Authenticated<User>, registration: Regist
     let form_fields = FormField::ensure_defaults().await?;
 
     let scoped_majors = rbac::user_scoped_major_ids(&user).await?;
+    let choice_major_ids: std::collections::HashSet<u64> = choices.iter().map(|c| c.major_id).collect();
+    let accepted_per_major = crate::http::handlers::admin::accepted::accepted_counts_by_major(wave.id).await?;
+    let available_majors: Vec<AvailableMajorQuotaOption> = Major::query()
+        .filter(Major::is_active.eq(true))
+        .order_by(Major::sort_order.asc())
+        .order_by(Major::id.asc())
+        .get()
+        .await?
+        .into_iter()
+        .filter(|m| {
+            scoped_majors
+                .as_ref()
+                .map(|allowed| allowed.contains(&m.id))
+                .unwrap_or(true)
+        })
+        .map(|m| AvailableMajorQuotaOption {
+            id: m.id,
+            code: m.code,
+            name: m.name,
+            quota: m.total_quota,
+            accepted_count: accepted_per_major.get(&m.id).copied().unwrap_or(0),
+            is_applicant_choice: choice_major_ids.contains(&m.id),
+        })
+        .collect();
     let shared_wa_registrations: Vec<SharedWaRegistrationItem> = if let Some(phone) = registration
         .phone_wa
         .as_deref()
@@ -491,6 +540,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, registration: Regist
             invoice => invoice,
             payments => payments,
             reregistration => reregistration,
+            availableMajors => available_majors,
             formFields => form_fields,
             sharedWaRegistrations => shared_wa_registrations,
         },
@@ -731,6 +781,188 @@ pub async fn update_status(
     }
 
     inertia::flash("toast", "Keputusan verifikasi pendaftar berhasil disimpan.")?;
+
+    Ok(Redirect::to(format!("/admin/registrations/{}", registration.id)))
+}
+
+/// Directly marks an eligible applicant as officially accepted (`status = "accepted"`)
+/// and creates/updates their `reregistrations` entry so they appear immediately in
+/// `/admin/accepted`, `/admin/reregistrations`, and can download their SKL.
+/// Requires `selection.finalize` permission (enforced on route middleware).
+pub async fn accept_direct(
+    Authenticated(user): Authenticated<User>,
+    mut registration: Registration,
+    input: ValidRequest<AcceptRegistrationDirectInput>,
+) -> laravel::Result<Redirect> {
+    let (form, request) = input.into_parts();
+    ensure_in_major_scope(&user, registration.id).await?;
+
+    if registration.status == "draft" {
+        invalid!(accepted_major_id => "Pendaftar masih berstatus Draft (belum mengirim formulir) dan belum dapat diterima.");
+    }
+    if registration.status == "rejected" {
+        invalid!(accepted_major_id => "Pendaftar berstatus Ditolak. Ubah status verifikasi terlebih dahulu sebelum menetapkan diterima.");
+    }
+
+    if let Some(scoped) = rbac::user_scoped_major_ids(&user).await?
+        && !scoped.contains(&form.accepted_major_id)
+    {
+        laravel::abort!(403);
+    }
+
+    let Some(major) = Major::query()
+        .filter(Major::id.eq(form.accepted_major_id) & Major::is_active.eq(true))
+        .first()
+        .await?
+    else {
+        invalid!(accepted_major_id => "Jurusan tujuan yang dipilih tidak valid atau sedang nonaktif.");
+    };
+
+    let school = SchoolSetting::current().await?;
+    let wave = AdmissionWave::find_or_fail(registration.wave_id).await?;
+    let track = AdmissionTrack::find_or_fail(registration.track_id).await?;
+
+    if reg_actions::requires_registration_payment(&school, &wave, &track) {
+        let paid = Invoice::query()
+            .filter(
+                Invoice::registration_id.eq(registration.id)
+                    & Invoice::purpose.eq("registration_fee")
+                    & Invoice::status.eq("paid"),
+            )
+            .exists()
+            .await?;
+        if !paid {
+            invalid!(accepted_major_id => "Pembayaran formulir belum diverifikasi lunas oleh bagian keuangan.");
+        }
+    }
+
+    let existing_rereg = Reregistration::query()
+        .filter(Reregistration::registration_id.eq(registration.id))
+        .first()
+        .await?;
+    let already_counted_in_target = matches!(registration.status.as_str(), "accepted" | "reregistered")
+        && existing_rereg
+            .as_ref()
+            .is_some_and(|rr| rr.accepted_major_id == major.id);
+
+    if !already_counted_in_target && major.total_quota > 0 && !form.allow_over_quota {
+        let counts = crate::http::handlers::admin::accepted::accepted_counts_by_major(wave.id).await?;
+        let current_accepted = counts.get(&major.id).copied().unwrap_or(0);
+        if current_accepted >= major.total_quota as u64 {
+            invalid!(accepted_major_id => format!(
+                "Kuota jurusan {} ({}) sudah penuh ({}/{}). Aktifkan opsi izinkan melampaui kuota jika disetujui panitia.",
+                major.code, major.name, current_accepted, major.total_quota
+            ));
+        }
+    }
+
+    let before_status = registration.status.clone();
+    let next_status = if registration.status == "reregistered" {
+        "reregistered".to_owned()
+    } else {
+        "accepted".to_owned()
+    };
+    let verified_at = registration.verified_at.or_else(|| Some(laravel::now().timestamp()));
+    let verified_by = registration.verified_by.or(Some(user.id));
+
+    update!(registration {
+        status: next_status.clone(),
+        verified_at: verified_at,
+        verified_by: verified_by,
+    })
+    .await?;
+
+    let clean_note = form
+        .admin_note
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+
+    if let Some(mut rr) = existing_rereg {
+        let next_rr_status = if rr.status == "withdrawn" {
+            "pending".to_owned()
+        } else {
+            rr.status.clone()
+        };
+        update!(rr {
+            accepted_major_id: major.id,
+            status: next_rr_status,
+            admin_note: clean_note.clone().or(rr.admin_note.clone()),
+        })
+        .await?;
+    } else {
+        create!(Reregistration {
+            registration_id: registration.id,
+            accepted_major_id: major.id,
+            status: "pending".to_owned(),
+            admin_note: clean_note.clone(),
+        })
+        .await?;
+    }
+
+    let _ = rbac::record_audit(
+        Some(user.id),
+        "registration.accept_direct",
+        "Registration",
+        Some(registration.id.to_string()),
+        format!(
+            "Menetapkan {} resmi diterima langsung di jurusan {} ({})",
+            registration.full_name, major.code, major.name
+        ),
+        Some(json!({ "status": before_status })),
+        Some(json!({
+            "status": next_status,
+            "accepted_major_id": major.id,
+            "accepted_major_code": major.code,
+            "allow_over_quota": form.allow_over_quota,
+            "admin_note": clean_note,
+        })),
+        Some(request.ip().to_string()),
+    )
+    .await;
+
+    let reg_num = registration.registration_number.as_deref().unwrap_or("—");
+    let _ = in_app_notifications::notify_applicant(in_app_notifications::ApplicantNotificationInput {
+        user_id: registration.user_id,
+        category: "selection_accepted",
+        severity: "success",
+        title: "Selamat! Anda Resmi Diterima".to_owned(),
+        body: format!(
+            "Pendaftaran {reg_num} dinyatakan RESMI DITERIMA di jurusan {} ({}). Silakan lakukan konfirmasi Daftar Ulang di Portal Calon Murid.",
+            major.name, major.code
+        ),
+        action_url: Some("/portal".to_owned()),
+        entity_type: Some("Registration"),
+        entity_id: Some(registration.id),
+    })
+    .await;
+
+    if let Some(ref phone) = registration.phone_wa {
+        let major_display = format!("{} ({})", major.name, major.code);
+        let _ = jobs::queue_template_if_enabled(
+            "selection_accepted",
+            phone,
+            &registration.full_name,
+            Some(registration.id),
+            &[
+                ("name", &registration.full_name),
+                ("school_name", &school.school_name),
+                ("major_name", &major_display),
+                ("registration_number", reg_num),
+            ],
+            "Selamat {{name}}! Anda dinyatakan DITERIMA di {{school_name}} pada jurusan {{major_name}} ({{registration_number}}). Silakan lakukan konfirmasi Daftar Ulang di Portal SPMB.",
+        )
+        .await;
+    }
+
+    inertia::flash(
+        "toast",
+        format!(
+            "{} resmi ditetapkan DITERIMA di jurusan {} — {}.",
+            registration.full_name, major.code, major.name
+        ),
+    )?;
 
     Ok(Redirect::to(format!("/admin/registrations/{}", registration.id)))
 }

@@ -2,6 +2,16 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.25.0] - 2026-12-28
+
+### Ditambahkan
+- **Menu & Halaman Khusus "Murid Resmi Diterima" (`/admin/accepted`):**
+  - Menyediakan direktori khusus bagi calon murid yang telah valid resmi diterima (baik berstatus Diterima maupun Daftar Ulang Sah) lengkap dengan 4 kartu KPI, filter otomatis Gelombang / Jurusan Diterima / Jalur / Status Daftar Ulang / Pencarian, pagination server-side dengan baris kustom, tautan cepat cetak SKL & Formulir PDF, serta ekspor **Excel (`.xlsx`)** dan **PDF multi-halaman** khusus daftar murid baru resmi diterima (mematuhi pembatasan jurusan & pencatatan riwayat aktivitas).
+- **Penetapan Resmi Diterima Langsung di Detail Pendaftar (`/admin/registrations/{id}`):**
+  - Panitia yang memiliki hak akses finalisasi seleksi kini dapat menetapkan calon murid **Resmi Diterima** secara langsung melalui dialog pilih jurusan diterima (lengkap dengan informasi keterisian kuota, pengecekan pembayaran wajib bila aktif, catatan panitia, opsi persetujuan melampaui kuota, pencatatan riwayat aktivitas, serta pengiriman notifikasi portal & WhatsApp) — tetap kompatibel penuh bersama alur **Seleksi & Perangkingan**.
+- **Filter Gabungan "Resmi Diterima (Semua)" di Verifikasi Pendaftar (`/admin/registrations`):**
+  - Menambahkan pilihan filter gabungan **Resmi Diterima (Semua)** dan menempatkan status diterima di urutan teratas dropdown agar langsung terlihat jelas tanpa perlu menggulir ke bawah.
+
 ## [1.24.0] - 2026-12-28
 
 ### Keamanan

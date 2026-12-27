@@ -1,5 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
+    Award,
     ClipboardList,
     Download,
     Eye,
@@ -71,9 +72,9 @@ const STATUS_BADGE: Record<string, { label: string; bg: string }> = {
     submitted: { label: 'Terkirim', bg: '#01a9ac' },
     under_review: { label: 'Diperiksa', bg: '#2dcee3' },
     revision_required: { label: 'Perlu Revisi', bg: '#fe5d70' },
-    verified: { label: 'Terverifikasi', bg: '#0ac282' },
-    accepted: { label: 'Diterima', bg: '#0ac282' },
-    reregistered: { label: 'Daftar Ulang', bg: '#0ac282' },
+    verified: { label: 'Terverifikasi', bg: '#01a9ac' },
+    accepted: { label: 'Resmi Diterima', bg: '#0ac282' },
+    reregistered: { label: 'Resmi Diterima (Sah DU)', bg: '#07885b' },
     rejected: { label: 'Ditolak', bg: '#fe5d70' },
 };
 
@@ -196,6 +197,13 @@ export default function RegistrationsIndex({
                 breadcrumbs={[{ label: 'Operasional SPMB' }, { label: 'Verifikasi Pendaftar' }]}
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                            href="/admin/accepted"
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[2px] border border-[#0ac282]/40 bg-[#0ac282]/10 px-3 py-2 text-[12.5px] font-semibold text-[#0ac282] transition-colors hover:bg-[#0ac282] hover:text-white"
+                        >
+                            <Award className="h-4 w-4" />
+                            <span>Murid Resmi Diterima</span>
+                        </Link>
                         <a
                             href="/admin/registrations/blank-form-print"
                             target="_blank"
@@ -314,14 +322,15 @@ export default function RegistrationsIndex({
                                 }}
                                 options={[
                                     { value: 'all', label: 'Semua Status' },
-                                    { value: 'draft', label: 'Draft (Belum Lengkap)' },
+                                    { value: 'accepted_all', label: 'Resmi Diterima (Semua)' },
+                                    { value: 'accepted', label: 'Resmi Diterima (Belum Daftar Ulang)' },
+                                    { value: 'reregistered', label: 'Resmi Diterima & Daftar Ulang Sah' },
+                                    { value: 'verified', label: 'Terverifikasi (Siap Seleksi)' },
                                     { value: 'submitted', label: 'Terkirim (Antre)' },
                                     { value: 'under_review', label: 'Sedang Diperiksa' },
                                     { value: 'revision_required', label: 'Perlu Revisi' },
                                     { value: 'pending_payment', label: 'Menunggu Pembayaran' },
-                                    { value: 'verified', label: 'Terverifikasi' },
-                                    { value: 'accepted', label: 'Diterima' },
-                                    { value: 'reregistered', label: 'Daftar Ulang Selesai' },
+                                    { value: 'draft', label: 'Draft (Belum Lengkap)' },
                                     { value: 'rejected', label: 'Ditolak' },
                                 ]}
                                 ariaLabel="Filter status"

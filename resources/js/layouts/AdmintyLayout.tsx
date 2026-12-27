@@ -1,5 +1,6 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import {
+    Award,
     Bell,
     BookOpen,
     CalendarRange,
@@ -190,6 +191,12 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
                     href: '/admin/selection',
                     icon: <GraduationCap className="h-4 w-4" strokeWidth={1.75} />,
                     permission: 'selection.simulate',
+                },
+                {
+                    label: 'Murid Resmi Diterima',
+                    href: '/admin/accepted',
+                    icon: <Award className="h-4 w-4" strokeWidth={1.75} />,
+                    permission: 'registrations.view',
                 },
                 {
                     label: 'Daftar Ulang',

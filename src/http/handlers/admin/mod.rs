@@ -1,4 +1,5 @@
 pub mod academic_years;
+pub mod accepted;
 pub mod admins;
 pub mod admission_waves;
 pub mod audit_logs;

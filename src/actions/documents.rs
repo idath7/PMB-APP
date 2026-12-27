@@ -1850,3 +1850,314 @@ pub fn generate_registration_form_pdf(
         banner_img.as_ref(),
     )
 }
+
+// ============================================================================
+// Accepted Students Official Directory Exports (.xlsx & Multi-Page PDF)
+// ============================================================================
+
+pub struct AcceptedStudentExportRow {
+    pub registration_number: String,
+    pub full_name: String,
+    pub nisn: String,
+    pub gender: String,
+    pub phone_wa: String,
+    pub previous_school: String,
+    pub wave_name: String,
+    pub track_name: String,
+    pub accepted_major_code: String,
+    pub accepted_major_name: String,
+    pub final_score: String,
+    pub reregistration_status_label: String,
+    pub confirmed_at: String,
+    pub verified_at: String,
+}
+
+pub struct AcceptedMajorSummaryRow {
+    pub code: String,
+    pub name: String,
+    pub quota: i32,
+    pub accepted_count: u64,
+    pub rereg_verified_count: u64,
+}
+
+pub struct AcceptedPdfHeader<'a> {
+    pub school_name: &'a str,
+    pub school_logo_jpeg: Option<&'a [u8]>,
+    pub academic_year: &'a str,
+    pub filter_label: &'a str,
+    pub total_accepted: u64,
+    pub total_rereg_verified: u64,
+    pub generated_at: &'a str,
+}
+
+pub fn generate_accepted_students_xlsx(
+    rows: &[AcceptedStudentExportRow],
+    major_summaries: &[AcceptedMajorSummaryRow],
+) -> laravel::Result<Vec<u8>> {
+    let mut workbook = Workbook::new();
+
+    let header_fmt = Format::new()
+        .set_bold()
+        .set_font_color(XlsxColor::White)
+        .set_background_color(XlsxColor::RGB(0x0AC282))
+        .set_align(FormatAlign::Center);
+
+    let sheet1 = workbook.add_worksheet();
+    sheet1.set_name("Murid Resmi Diterima")?;
+    let headers = [
+        "No",
+        "No. Pendaftaran",
+        "Nama Lengkap",
+        "NISN",
+        "L/P",
+        "WhatsApp",
+        "Asal Sekolah",
+        "Gelombang",
+        "Jalur",
+        "Kode Jurusan",
+        "Jurusan Diterima",
+        "Skor Akhir",
+        "Status Daftar Ulang",
+        "Tgl Konfirmasi DU",
+        "Tgl Pengesahan DU",
+    ];
+    for (col_idx, h) in headers.iter().enumerate() {
+        sheet1.write_string_with_format(0, col_idx as u16, *h, &header_fmt)?;
+    }
+    for (idx, item) in rows.iter().enumerate() {
+        let r = (idx + 1) as u32;
+        sheet1.write_number(r, 0, (idx + 1) as f64)?;
+        sheet1.write_string(r, 1, &item.registration_number)?;
+        sheet1.write_string(r, 2, &item.full_name)?;
+        sheet1.write_string(r, 3, &item.nisn)?;
+        sheet1.write_string(r, 4, &item.gender)?;
+        sheet1.write_string(r, 5, &item.phone_wa)?;
+        sheet1.write_string(r, 6, &item.previous_school)?;
+        sheet1.write_string(r, 7, &item.wave_name)?;
+        sheet1.write_string(r, 8, &item.track_name)?;
+        sheet1.write_string(r, 9, &item.accepted_major_code)?;
+        sheet1.write_string(r, 10, &item.accepted_major_name)?;
+        sheet1.write_string(r, 11, &item.final_score)?;
+        sheet1.write_string(r, 12, &item.reregistration_status_label)?;
+        sheet1.write_string(r, 13, &item.confirmed_at)?;
+        sheet1.write_string(r, 14, &item.verified_at)?;
+    }
+    let widths = [
+        5.0, 18.0, 26.0, 14.0, 5.0, 16.0, 24.0, 18.0, 16.0, 12.0, 26.0, 11.0, 20.0, 18.0, 18.0,
+    ];
+    for (col_idx, w) in widths.iter().enumerate() {
+        let _ = sheet1.set_column_width(col_idx as u16, *w);
+    }
+
+    let sheet2 = workbook.add_worksheet();
+    sheet2.set_name("Rekap per Jurusan")?;
+    let header_fmt2 = Format::new()
+        .set_bold()
+        .set_font_color(XlsxColor::White)
+        .set_background_color(XlsxColor::RGB(0x404E67))
+        .set_align(FormatAlign::Center);
+    let headers2 = [
+        "Kode",
+        "Jurusan / Peminatan",
+        "Kuota",
+        "Resmi Diterima",
+        "Daftar Ulang Sah",
+        "Sisa Kuota",
+    ];
+    for (col_idx, h) in headers2.iter().enumerate() {
+        sheet2.write_string_with_format(0, col_idx as u16, *h, &header_fmt2)?;
+    }
+    for (idx, m) in major_summaries.iter().enumerate() {
+        let r = (idx + 1) as u32;
+        let rem = (m.quota.max(0) as u64).saturating_sub(m.accepted_count);
+        sheet2.write_string(r, 0, &m.code)?;
+        sheet2.write_string(r, 1, &m.name)?;
+        sheet2.write_number(r, 2, f64::from(m.quota))?;
+        sheet2.write_number(r, 3, m.accepted_count as f64)?;
+        sheet2.write_number(r, 4, m.rereg_verified_count as f64)?;
+        sheet2.write_number(r, 5, rem as f64)?;
+    }
+    let _ = sheet2.set_column_width(0, 12.0);
+    let _ = sheet2.set_column_width(1, 30.0);
+    let _ = sheet2.set_column_width(2, 10.0);
+    let _ = sheet2.set_column_width(3, 16.0);
+    let _ = sheet2.set_column_width(4, 18.0);
+    let _ = sheet2.set_column_width(5, 12.0);
+
+    let buffer = workbook.save_to_buffer()?;
+    Ok(buffer)
+}
+
+pub fn generate_accepted_students_pdf(header: &AcceptedPdfHeader<'_>, rows: &[AcceptedStudentExportRow]) -> Vec<u8> {
+    let page_w = 595.28_f32;
+    let page_h = 841.89_f32;
+    let margin_x = 32.0_f32;
+    let inner_w = page_w - 2.0 * margin_x;
+    let f_reg = Name(b"F1");
+    let f_bold = Name(b"F2");
+
+    let parsed_logo = header.school_logo_jpeg.and_then(parse_jpeg_header);
+
+    let draw_page_header = |c: &mut Content, include_banner: bool| -> f32 {
+        if include_banner {
+            c.save_state();
+            c.set_fill_rgb(0.251, 0.306, 0.404);
+            c.rect(margin_x, 750.0, inner_w, 60.0);
+            c.fill_nonzero();
+            c.set_fill_rgb(0.039, 0.761, 0.510);
+            c.rect(margin_x, 745.0, inner_w, 5.0);
+            c.fill_nonzero();
+            c.restore_state();
+
+            let text_x = if let Some(ref jpeg) = parsed_logo {
+                pdf_draw_logo(c, margin_x + 12.0, 758.0, 44.0, jpeg);
+                margin_x + 66.0
+            } else {
+                margin_x + 14.0
+            };
+
+            c.set_fill_rgb(1.0, 1.0, 1.0);
+            pdf_draw_text(c, f_bold, 13.5, text_x, 786.0, "DAFTAR MURID BARU RESMI DITERIMA");
+            pdf_draw_text(
+                c,
+                f_reg,
+                8.5,
+                text_x,
+                768.0,
+                &format!(
+                    "{} | TA {} | {}",
+                    header.school_name, header.academic_year, header.filter_label
+                ),
+            );
+            pdf_draw_text(
+                c,
+                f_reg,
+                8.0,
+                text_x,
+                756.0,
+                &format!(
+                    "Total Resmi Diterima: {}  |  Daftar Ulang Sah: {}",
+                    header.total_accepted, header.total_rereg_verified
+                ),
+            );
+            728.0
+        } else {
+            c.set_fill_rgb(0.25, 0.30, 0.38);
+            pdf_draw_text(
+                c,
+                f_bold,
+                9.5,
+                margin_x,
+                805.0,
+                &format!("DAFTAR MURID RESMI DITERIMA — {} (Lanjutan)", header.school_name),
+            );
+            786.0
+        }
+    };
+
+    let draw_table_header = |c: &mut Content, y: f32| -> f32 {
+        c.save_state();
+        c.set_fill_rgb(0.039, 0.761, 0.510);
+        c.rect(margin_x, y - 15.0, inner_w, 19.0);
+        c.fill_nonzero();
+        c.restore_state();
+
+        c.set_fill_rgb(1.0, 1.0, 1.0);
+        pdf_draw_text(c, f_bold, 7.8, margin_x + 5.0, y - 9.0, "No");
+        pdf_draw_text(c, f_bold, 7.8, margin_x + 26.0, y - 9.0, "No. Daftar");
+        pdf_draw_text(c, f_bold, 7.8, margin_x + 106.0, y - 9.0, "Nama Lengkap");
+        pdf_draw_text(c, f_bold, 7.8, margin_x + 234.0, y - 9.0, "NISN");
+        pdf_draw_text(c, f_bold, 7.8, margin_x + 294.0, y - 9.0, "Asal Sekolah");
+        pdf_draw_text(c, f_bold, 7.8, margin_x + 392.0, y - 9.0, "Jurusan");
+        pdf_draw_text(c, f_bold, 7.8, margin_x + 454.0, y - 9.0, "Status DU");
+        y - 26.0
+    };
+
+    let mut pages: Vec<Content> = Vec::new();
+    let mut c = Content::new();
+    let mut y = draw_page_header(&mut c, true);
+    y = draw_table_header(&mut c, y);
+
+    if rows.is_empty() {
+        c.set_fill_rgb(0.42, 0.46, 0.52);
+        pdf_draw_text(
+            &mut c,
+            f_reg,
+            9.0,
+            margin_x + 8.0,
+            y - 6.0,
+            "Belum ada murid baru resmi diterima yang sesuai filter saat ini.",
+        );
+    } else {
+        for (idx, item) in rows.iter().enumerate() {
+            if y < 56.0 {
+                pages.push(c);
+                c = Content::new();
+                y = draw_page_header(&mut c, false);
+                y = draw_table_header(&mut c, y);
+            }
+
+            if idx % 2 == 1 {
+                c.save_state();
+                c.set_fill_rgb(0.965, 0.975, 0.985);
+                c.rect(margin_x, y - 5.0, inner_w, 17.5);
+                c.fill_nonzero();
+                c.restore_state();
+            }
+
+            c.set_fill_rgb(0.16, 0.20, 0.27);
+            let reg_short: String = item.registration_number.chars().take(15).collect();
+            let name_short: String = item.full_name.chars().take(24).collect();
+            let nisn_short: String = item.nisn.chars().take(11).collect();
+            let school_short: String = item.previous_school.chars().take(19).collect();
+            let major_short: String = item.accepted_major_code.chars().take(10).collect();
+            let du_short: String = item.reregistration_status_label.chars().take(16).collect();
+
+            pdf_draw_text(&mut c, f_reg, 7.6, margin_x + 5.0, y, &(idx + 1).to_string());
+            pdf_draw_text(&mut c, f_reg, 7.6, margin_x + 26.0, y, &reg_short);
+            pdf_draw_text(&mut c, f_bold, 7.6, margin_x + 106.0, y, &name_short);
+            pdf_draw_text(&mut c, f_reg, 7.6, margin_x + 234.0, y, &nisn_short);
+            pdf_draw_text(&mut c, f_reg, 7.6, margin_x + 294.0, y, &school_short);
+            pdf_draw_text(&mut c, f_bold, 7.6, margin_x + 392.0, y, &major_short);
+            pdf_draw_text(&mut c, f_reg, 7.4, margin_x + 454.0, y, &du_short);
+
+            c.save_state();
+            c.set_stroke_rgb(0.89, 0.91, 0.94);
+            c.set_line_width(0.4);
+            c.move_to(margin_x, y - 5.0);
+            c.line_to(margin_x + inner_w, y - 5.0);
+            c.stroke();
+            c.restore_state();
+
+            y -= 18.0;
+        }
+    }
+
+    pages.push(c);
+
+    let total_pages = pages.len();
+    for (i, pc) in pages.iter_mut().enumerate() {
+        pc.save_state();
+        pc.set_stroke_rgb(0.84, 0.87, 0.90);
+        pc.set_line_width(0.4);
+        pc.move_to(margin_x, 26.0);
+        pc.line_to(margin_x + inner_w, 26.0);
+        pc.stroke();
+        pc.restore_state();
+
+        pc.set_fill_rgb(0.42, 0.47, 0.54);
+        pdf_draw_text(
+            pc,
+            f_reg,
+            7.0,
+            margin_x,
+            15.0,
+            &format!("Dicetak resmi melalui Portal SPMB pada {}", header.generated_at),
+        );
+        let pg_lbl = format!("Halaman {} / {}", i + 1, total_pages);
+        let pw = pdf_estimate_width(&pg_lbl, 7.0, false);
+        pdf_draw_text(pc, f_reg, 7.0, margin_x + inner_w - pw, 15.0, &pg_lbl);
+    }
+
+    finalize_multi_page_pdf(pages, page_w, page_h, parsed_logo.as_ref(), None, None)
+}

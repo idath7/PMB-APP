@@ -302,6 +302,7 @@ pub fn routes(route: &mut Router) {
             route
                 .middleware(require_permission("registrations.view"))
                 .group(|route| {
+                    route.get("/accepted", admin::accepted::index);
                     route.get("/registrations", admin::registrations::index);
                     route.get(
                         "/registrations/blank-form.pdf",
@@ -379,8 +380,14 @@ pub fn routes(route: &mut Router) {
                 });
 
             route
-                .post("/selection/finalize", admin::selection::finalize)
-                .middleware(require_permission("selection.finalize"));
+                .middleware(require_permission("selection.finalize"))
+                .group(|route| {
+                    route.post("/selection/finalize", admin::selection::finalize);
+                    route.post(
+                        "/registrations/{registration}/accept",
+                        admin::registrations::accept_direct,
+                    );
+                });
 
             route
                 .middleware(require_permission("reregistrations.manage"))
@@ -396,6 +403,8 @@ pub fn routes(route: &mut Router) {
             route
                 .middleware(require_permission("registrations.export"))
                 .group(|route| {
+                    route.get("/accepted/export.xlsx", admin::accepted::export_xlsx);
+                    route.get("/accepted/export.pdf", admin::accepted::export_pdf);
                     route.get("/reports", admin::reports::index);
                     route.get("/reports/export.xlsx", admin::reports::export_xlsx);
                     route.get("/reports/recap.pdf", admin::reports::export_recap_pdf);
