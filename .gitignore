@@ -33,6 +33,7 @@ Thumbs.db
 
 # Local generated knowledge graph (rebuildable via `graphify .`)
 /graphify-out/
+/.graphifyignore
 
 # Local AI agent rules & skills (keep public repo clean)
 /.agents/
