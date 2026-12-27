@@ -305,6 +305,11 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
         gitattributes.contains("*.sh text eol=lf"),
         ".gitattributes must enforce LF line endings for shell scripts"
     );
+    let gitignore = std::fs::read_to_string(".gitignore")?;
+    assert!(
+        gitignore.contains("/docs/*BLUEPRINT*.md") && gitignore.contains("/docs/01_PRD_SPMB.md"),
+        ".gitignore must keep private blueprints and internal spec docs out of Git"
+    );
 
     let dockerignore = std::fs::read_to_string(".dockerignore")?;
     assert!(

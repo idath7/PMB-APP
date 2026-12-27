@@ -38,3 +38,11 @@ Thumbs.db
 /.agents/
 /AGENTS.md
 /CLAUDE.md
+
+# Private architecture blueprints & internal specs (keep local only)
+/docs/DOCKER_ENV_PORT_BLUEPRINT.md
+/docs/*BLUEPRINT*.md
+/docs/01_PRD_SPMB.md
+/docs/02_ARCHITECTURE_AND_DATABASE.md
+/docs/03_UI_ADMINTY_SPEC.md
+/docs/04_ROADMAP_AND_GRAPHIFY_WORKFLOW.md
