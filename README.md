@@ -105,7 +105,7 @@ docker compose -f docker/docker-compose.yml exec app spmb db:seed --force
 - **Server Produksi Linux Docker:** jalankan `./update.sh` (menu interaktif) atau langsung `./update.sh --smart`, `./update.sh --pull-only`, `./update.sh --apply-env`, `./update.sh --backup`, `./update.sh --rollback`, `./update.sh --status`. Saat Smart Update mendeteksi migrasi baru, backup PostgreSQL `.sql.gz` dibuat otomatis ke `$SPMB_BACKUPS_DIR` sebelum `migrate --force`.
 - **Windows Lokal / FlyEnv:** jalankan `.\update-local.ps1` atau double-click `update-local.bat` (mendukung `-Smart`, `-PullOnly`, `-Rebuild`, `-MigrateOnly`, `-Status`).
 
-Panduan reverse proxy **Nginx**, **Nginx Proxy Manager (NPM)**, **Caddy**, SSE real-time, serta integrasi API ekosistem mandiri tersedia di [`docker/REVERSE_PROXY_SSE.md`](docker/REVERSE_PROXY_SSE.md).
+Panduan lengkap deploy langkah demi langkah tersedia di [`docs/DEPLOY_DOCKER.md`](docs/DEPLOY_DOCKER.md). Panduan reverse proxy **Nginx**, **Nginx Proxy Manager (NPM)**, **Caddy**, SSE real-time, serta integrasi API ekosistem mandiri tersedia di [`docker/REVERSE_PROXY_SSE.md`](docker/REVERSE_PROXY_SSE.md).
 
 ---
 
