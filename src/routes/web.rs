@@ -7,8 +7,8 @@ use crate::http::handlers::{
     admin, applicant, auth, branding, notifications, preferences, profile, public_portal, welcome,
 };
 use crate::http::middleware::{
-    redirect_if_admin_authenticated, redirect_if_applicant_authenticated, require_admin_auth, require_applicant_auth,
-    require_permission,
+    redirect_if_admin_authenticated, redirect_if_applicant_authenticated, require_admin_auth, require_any_permission,
+    require_applicant_auth, require_permission,
 };
 use crate::support::admin_auth;
 
@@ -380,13 +380,19 @@ pub fn routes(route: &mut Router) {
                 });
 
             route
-                .middleware(require_permission("selection.finalize"))
+                .middleware(require_any_permission(&["registrations.verify", "selection.finalize"]))
                 .group(|route| {
-                    route.post("/selection/finalize", admin::selection::finalize);
+                    route.post("/registrations/bulk-accept", admin::registrations::bulk_accept);
                     route.post(
                         "/registrations/{registration}/accept",
                         admin::registrations::accept_direct,
                     );
+                });
+
+            route
+                .middleware(require_permission("selection.finalize"))
+                .group(|route| {
+                    route.post("/selection/finalize", admin::selection::finalize);
                 });
 
             route

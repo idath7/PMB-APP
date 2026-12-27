@@ -136,7 +136,7 @@ pub fn default_portal_description(school: &SchoolSetting, portal: &PortalContent
     }
     truncate_chars(
         &format!(
-            "Portal resmi Sistem Penerimaan Murid Baru (SPMB) {}. Lihat jadwal gelombang, jurusan, persyaratan berkas, dan daftar online dengan mudah.",
+            "Portal Sistem Penerimaan Murid Baru (SPMB) {}. Lihat jadwal gelombang, jurusan, persyaratan berkas, dan daftar online dengan mudah.",
             school.school_name.trim()
         ),
         160,

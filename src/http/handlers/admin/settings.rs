@@ -8,7 +8,9 @@ use serde_json::json;
 
 use crate::actions::rbac;
 use crate::jobs;
-use crate::models::{NewApplicantWaConfig, NotificationLog, NotificationTemplate, SchoolSetting, User};
+use crate::models::{
+    AdmissionWorkflowConfig, NewApplicantWaConfig, NotificationLog, NotificationTemplate, SchoolSetting, User,
+};
 use crate::support::{datetime, digits};
 
 #[laravel::input]
@@ -73,6 +75,13 @@ pub struct UpdateSchoolSettingsInput {
     pub notify_send_to_group: bool,
     #[validate(max_length(1500))]
     pub notify_group_ids_text: Option<String>,
+    #[validate(max_length(32))]
+    pub admission_flow_mode: Option<String>,
+    pub selection_module_enabled: Option<bool>,
+    pub reregistration_module_enabled: Option<bool>,
+    pub strict_quota_enforcement: Option<bool>,
+    pub major_selection_enabled: Option<bool>,
+    pub allow_accept_from_draft: Option<bool>,
 }
 
 #[laravel::input]
@@ -234,11 +243,13 @@ pub async fn update(
     let mut settings = SchoolSetting::current().await?;
 
     let prev_notify = settings.effective_new_applicant_wa_config();
+    let prev_admission = settings.effective_admission_config();
     let before = json!({
         "school_name": settings.school_name,
         "default_theme_mode": settings.default_theme_mode,
         "enforce_global_theme": settings.enforce_global_theme,
         "payment_module_enabled": settings.payment_module_enabled,
+        "admission_config": prev_admission,
         "openwa_enabled": settings.openwa_enabled,
         "admin_wa_otp_enabled": settings.admin_wa_otp_enabled,
         "admin_wa_password_reset_enabled": settings.admin_wa_password_reset_enabled,
@@ -248,9 +259,16 @@ pub async fn update(
         "notify_group_count": prev_notify.group_ids.len(),
     });
 
-    let school_level = match form.school_level.as_str() {
+    let school_level = match form.school_level.trim() {
+        "SD" => "SD",
+        "MI" => "MI",
+        "SMP" => "SMP",
+        "MTs" => "MTs",
         "SMA" => "SMA",
         "MA" => "MA",
+        "Pesantren" => "Pesantren",
+        "PKBM" => "PKBM",
+        "Umum" => "Umum",
         _ => "SMK",
     }
     .to_owned();
@@ -343,6 +361,30 @@ pub async fn update(
         group_ids,
     };
 
+    let next_admission_cfg = AdmissionWorkflowConfig {
+        flow_mode: form
+            .admission_flow_mode
+            .as_deref()
+            .unwrap_or(&prev_admission.flow_mode)
+            .to_owned(),
+        selection_module_enabled: form
+            .selection_module_enabled
+            .unwrap_or(prev_admission.selection_module_enabled),
+        reregistration_module_enabled: form
+            .reregistration_module_enabled
+            .unwrap_or(prev_admission.reregistration_module_enabled),
+        strict_quota_enforcement: form
+            .strict_quota_enforcement
+            .unwrap_or(prev_admission.strict_quota_enforcement),
+        major_selection_enabled: form
+            .major_selection_enabled
+            .unwrap_or(prev_admission.major_selection_enabled),
+        allow_accept_from_draft: form
+            .allow_accept_from_draft
+            .unwrap_or(prev_admission.allow_accept_from_draft),
+    }
+    .normalized();
+
     update!(settings {
         app_name: app_name,
         school_name: form.school_name,
@@ -369,6 +411,7 @@ pub async fn update(
         openwa_session_name: openwa_session_name,
         openwa_timeout_seconds: openwa_timeout_seconds,
         new_applicant_wa_config_json: Some(next_notify_cfg.clone()),
+        admission_config_json: Some(next_admission_cfg.clone()),
     })
     .await?;
 
@@ -377,13 +420,14 @@ pub async fn update(
         "settings.update",
         "SchoolSetting",
         Some(settings.id.to_string()),
-        "Memperbarui pengaturan identitas sekolah, tema global, pembayaran opsional, dan OpenWA",
+        "Memperbarui pengaturan sekolah, alur penerimaan, tema, biaya pendaftaran, dan OpenWA",
         Some(before),
         Some(json!({
             "school_name": settings.school_name,
             "default_theme_mode": settings.default_theme_mode,
             "enforce_global_theme": settings.enforce_global_theme,
             "payment_module_enabled": settings.payment_module_enabled,
+            "admission_config": next_admission_cfg,
             "openwa_enabled": settings.openwa_enabled,
             "admin_wa_otp_enabled": settings.admin_wa_otp_enabled,
             "admin_wa_password_reset_enabled": settings.admin_wa_password_reset_enabled,

@@ -10,7 +10,7 @@ pub use handle_inertia_requests::HandleInertiaRequests;
 pub use last_view::track_last_view;
 pub use localize::localize_app;
 pub use rbac::{
-    redirect_if_admin_authenticated, redirect_if_applicant_authenticated, require_admin_auth, require_applicant_auth,
-    require_permission, scope_admin_zone_auth,
+    redirect_if_admin_authenticated, redirect_if_applicant_authenticated, require_admin_auth, require_any_permission,
+    require_applicant_auth, require_permission, scope_admin_zone_auth,
 };
 pub use security_headers::app_security_headers;

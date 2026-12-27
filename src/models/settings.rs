@@ -443,6 +443,57 @@ impl Default for NewApplicantWaConfig {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, db::Json)]
+pub struct AdmissionWorkflowConfig {
+    /// `"direct_accept"` (default: panitia verifikasi / terima langsung tanpa seleksi & perangkingan),
+    /// `"auto_accept"` (otomatis diterima saat pendaftar mengirim formulir),
+    /// `"selection_ranking"` (seleksi & perangkingan penuh)
+    #[serde(default = "default_admission_flow_mode")]
+    pub flow_mode: String,
+    #[serde(default)]
+    pub selection_module_enabled: bool,
+    #[serde(default = "default_true")]
+    pub reregistration_module_enabled: bool,
+    #[serde(default)]
+    pub strict_quota_enforcement: bool,
+    #[serde(default = "default_true")]
+    pub major_selection_enabled: bool,
+    #[serde(default = "default_true")]
+    pub allow_accept_from_draft: bool,
+}
+
+fn default_admission_flow_mode() -> String {
+    "direct_accept".to_owned()
+}
+
+impl Default for AdmissionWorkflowConfig {
+    fn default() -> Self {
+        Self {
+            flow_mode: default_admission_flow_mode(),
+            selection_module_enabled: false,
+            reregistration_module_enabled: true,
+            strict_quota_enforcement: false,
+            major_selection_enabled: true,
+            allow_accept_from_draft: true,
+        }
+    }
+}
+
+impl AdmissionWorkflowConfig {
+    pub fn normalized(mut self) -> Self {
+        self.flow_mode = match self.flow_mode.trim() {
+            "auto_accept" => "auto_accept".to_owned(),
+            "selection_ranking" => "selection_ranking".to_owned(),
+            _ => "direct_accept".to_owned(),
+        };
+        self
+    }
+
+    pub fn is_auto_accept(&self) -> bool {
+        self.flow_mode == "auto_accept"
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, db::Json)]
 pub struct DatabaseBackupConfig {
     #[serde(default)]
     pub auto_backup_enabled: bool,
@@ -535,6 +586,7 @@ pub struct SchoolSetting {
     #[serde(skip)]
     pub print_form_config_json: Option<PrintFormConfig>,
     pub new_applicant_wa_config_json: Option<NewApplicantWaConfig>,
+    pub admission_config_json: Option<AdmissionWorkflowConfig>,
     #[serde(skip)]
     pub backup_config_json: Option<DatabaseBackupConfig>,
     pub created_at: Timestamp,
@@ -555,6 +607,7 @@ pub struct PublicSchoolDetail {
     pub email: Option<String>,
     pub website: Option<String>,
     pub payment_module_enabled: bool,
+    pub admission_config: AdmissionWorkflowConfig,
     pub school_logo_url: Option<String>,
     pub app_logo_url: Option<String>,
 }
@@ -571,9 +624,14 @@ impl SchoolSetting {
             email: self.email.clone(),
             website: self.website.clone(),
             payment_module_enabled: self.payment_module_enabled,
+            admission_config: self.effective_admission_config(),
             school_logo_url: self.school_logo_url(),
             app_logo_url: self.app_logo_url(),
         }
+    }
+
+    pub fn effective_admission_config(&self) -> AdmissionWorkflowConfig {
+        self.admission_config_json.clone().unwrap_or_default().normalized()
     }
 
     pub fn effective_form_config(&self) -> FormConfig {

@@ -165,6 +165,7 @@ async fn compile_report_summary(user: &User, wave_id: Option<u64>) -> laravel::R
             FROM registrations r
             JOIN reregistrations rr ON rr.registration_id = r.id
             WHERE r.status <> 'draft'
+              AND rr.accepted_major_id IS NOT NULL
               AND ({no_wave_filter} OR r.wave_id = {target_wave_id})
               AND ({no_major_filter} OR EXISTS (
                   SELECT 1 FROM registration_major_choices sc
@@ -361,13 +362,13 @@ async fn compile_report_dataset(
         }
 
         let rr = rereg_by_reg.get(&reg.id);
-        let accepted_major_label = if let Some(rereg) = rr {
-            *accepted_per_major.entry(rereg.accepted_major_id).or_insert(0) += 1;
+        let accepted_major_label = if let Some(mid) = rr.and_then(|r| r.accepted_major_id) {
+            *accepted_per_major.entry(mid).or_insert(0) += 1;
             if reg.status == "reregistered" {
-                *rereg_per_major.entry(rereg.accepted_major_id).or_insert(0) += 1;
+                *rereg_per_major.entry(mid).or_insert(0) += 1;
             }
             major_map
-                .get(&rereg.accepted_major_id)
+                .get(&mid)
                 .map(|(c, n)| format!("{c} - {n}"))
                 .unwrap_or_default()
         } else {

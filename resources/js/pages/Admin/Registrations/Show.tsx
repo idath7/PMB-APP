@@ -122,7 +122,7 @@ interface AvailableMajorQuotaOption {
 
 interface ReregistrationBrief {
     id: number;
-    accepted_major_id: number;
+    accepted_major_id: number | null;
     status: string;
     admin_note: string | null;
 }
@@ -176,9 +176,17 @@ export default function RegistrationShow({
     const [copiedResetPwd, setCopiedResetPwd] = useState(false);
     const [acceptModalOpen, setAcceptModalOpen] = useState(false);
 
-    const isOfficiallyAccepted = registration.status === 'accepted' || registration.status === 'reregistered';
+    const admissionCfg = page.props.school.admission_config;
+    const selectionEnabled = admissionCfg?.selection_module_enabled ?? false;
+    const reregistrationEnabled = admissionCfg?.reregistration_module_enabled ?? true;
+    const majorSelectionEnabled = admissionCfg?.major_selection_enabled ?? true;
+    const strictQuotaEnforcement = admissionCfg?.strict_quota_enforcement ?? false;
+    const allowAcceptFromDraft = admissionCfg?.allow_accept_from_draft ?? true;
+    const canAccept = can('registrations.verify') || can('selection.finalize');
+
+    const isAccepted = registration.status === 'accepted' || registration.status === 'reregistered';
     const acceptedMajorObj = useMemo(() => {
-        if (!reregistration) return null;
+        if (!reregistration?.accepted_major_id) return null;
         return (
             availableMajors.find((m) => m.id === reregistration.accepted_major_id) ??
             majorChoices.find((c) => c.major_id === reregistration.accepted_major_id) ??
@@ -211,6 +219,11 @@ export default function RegistrationShow({
 
     function submitDirectAccept(e: FormEvent) {
         e.preventDefault();
+        acceptForm.transform((data) => ({
+            accepted_major_id: data.accepted_major_id ? Number(data.accepted_major_id) : null,
+            admin_note: data.admin_note || null,
+            allow_over_quota: data.allow_over_quota,
+        }));
         acceptForm.post(`/admin/registrations/${registration.id}/accept`, {
             preserveScroll: true,
             onSuccess: () => setAcceptModalOpen(false),
@@ -745,26 +758,26 @@ export default function RegistrationShow({
                         </AdmintyCard>
                     )}
 
-                    {(isOfficiallyAccepted || (can('selection.finalize') && registration.status !== 'draft')) && (
+                    {(isAccepted || (canAccept && (registration.status !== 'draft' || allowAcceptFromDraft))) && (
                         <AdmintyCard
-                            title="Status Kelulusan & Penetapan Diterima"
-                            subtitle="Tetapkan calon murid resmi diterima atau cetak Surat Keterangan Lulus"
+                            title="Status Penerimaan"
+                            subtitle="Tetapkan calon murid diterima atau cetak Surat Keterangan Diterima"
                             topBorder="success"
                         >
-                            {isOfficiallyAccepted ? (
+                            {isAccepted ? (
                                 <div className="space-y-3">
                                     <div className="rounded-[4px] border border-[#0ac282]/40 bg-[#0ac282]/10 p-3.5">
                                         <div className="flex items-center gap-2 text-[13px] font-bold text-[#0ac282]">
                                             <Award className="h-4 w-4 shrink-0" />
                                             <span>
-                                                {registration.status === 'reregistered'
-                                                    ? 'RESMI DITERIMA & DAFTAR ULANG SAH'
-                                                    : 'RESMI DITERIMA'}
+                                                {registration.status === 'reregistered' && reregistrationEnabled
+                                                    ? 'DITERIMA & DAFTAR ULANG SAH'
+                                                    : 'DITERIMA'}
                                             </span>
                                         </div>
                                         {acceptedMajorObj && (
                                             <p className="mt-1.5 mb-0 text-[12.5px] text-[var(--text-primary)]">
-                                                Jurusan Diterima:{' '}
+                                                Jurusan:{' '}
                                                 <strong>
                                                     {'code' in acceptedMajorObj
                                                         ? `${acceptedMajorObj.code} — ${acceptedMajorObj.name}`
@@ -789,11 +802,11 @@ export default function RegistrationShow({
                                             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--surface-canvas)] px-3 py-2 text-[12.5px] font-semibold text-[var(--text-heading)] hover:border-[#01a9ac] hover:text-[#01a9ac]"
                                         >
                                             <Award className="h-3.5 w-3.5 text-[#01a9ac]" />
-                                            <span>Daftar Diterima</span>
+                                            <span>Murid Diterima</span>
                                         </Link>
                                     </div>
 
-                                    {can('selection.finalize') && availableMajors.length > 0 && (
+                                    {canAccept && majorSelectionEnabled && availableMajors.length > 0 && (
                                         <button
                                             type="button"
                                             onClick={openAcceptModal}
@@ -806,49 +819,59 @@ export default function RegistrationShow({
                             ) : (
                                 <div className="space-y-3">
                                     <p className="m-0 text-[12.5px] leading-relaxed text-[var(--text-muted)]">
-                                        Tetapkan calon murid ini <strong>Resmi Diterima</strong> secara langsung tanpa
-                                        menunggu perangkingan massal, atau tetap gunakan menu{' '}
-                                        <Link
-                                            href="/admin/selection"
-                                            className="font-semibold text-[#01a9ac] hover:underline"
-                                        >
-                                            Seleksi & Perangkingan
-                                        </Link>
-                                        .
+                                        {selectionEnabled ? (
+                                            <>
+                                                Tetapkan calon murid ini <strong>Diterima</strong> secara langsung, atau
+                                                proses melalui{' '}
+                                                <Link
+                                                    href="/admin/selection"
+                                                    className="font-semibold text-[#01a9ac] hover:underline"
+                                                >
+                                                    Seleksi & Perangkingan
+                                                </Link>
+                                                .
+                                            </>
+                                        ) : (
+                                            <>
+                                                Tetapkan calon murid ini langsung sebagai <strong>Diterima</strong> agar
+                                                masuk ke direktori Murid Diterima dan dapat mencetak SKL.
+                                            </>
+                                        )}
                                     </p>
                                     <button
                                         type="button"
                                         onClick={openAcceptModal}
-                                        disabled={registration.status === 'rejected' || availableMajors.length === 0}
-                                        className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-[2px] bg-[#0ac282] px-4 py-2.5 text-[13px] font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                                        className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-[2px] bg-[#0ac282] px-4 py-2.5 text-[13px] font-semibold text-white hover:opacity-90"
                                     >
                                         <Award className="h-4 w-4" />
-                                        <span>Tetapkan Resmi Diterima</span>
+                                        <span>Tetapkan Diterima</span>
                                     </button>
-                                    {registration.status === 'rejected' && (
-                                        <p className="m-0 text-[11.5px] text-[#fe5d70]">
-                                            Ubah status dari Ditolak terlebih dahulu sebelum menetapkan diterima.
-                                        </p>
-                                    )}
                                 </div>
                             )}
                         </AdmintyCard>
                     )}
 
                     {can('registrations.verify') && (
-                        <AdmintyCard title="Keputusan Verifikasi" topBorder="success">
+                        <AdmintyCard title="Ubah Status Pendaftar" topBorder="primary">
                             <form onSubmit={submitOverallStatus} noValidate className="space-y-3.5">
                                 <div>
                                     <label className="mb-1 block text-[12px] font-semibold">
-                                        Status Pendaftaran Saat Ini:{' '}
+                                        Status Saat Ini:{' '}
                                         <span className="text-[#01a9ac] uppercase">{registration.status}</span>
                                     </label>
                                     <CustomSelect
                                         value={statusForm.data.status}
                                         onChange={(val) => statusForm.setData('status', val)}
                                         options={[
+                                            { value: 'accepted', label: 'Diterima' },
+                                            {
+                                                value: 'verified',
+                                                label: selectionEnabled
+                                                    ? 'Terverifikasi Lengkap (Siap Seleksi)'
+                                                    : 'Terverifikasi Lengkap',
+                                            },
                                             { value: 'under_review', label: 'Sedang Diperiksa' },
-                                            { value: 'verified', label: 'Terverifikasi Lengkap (Siap Seleksi)' },
+                                            { value: 'submitted', label: 'Terkirim (Antre)' },
                                             { value: 'revision_required', label: 'Minta Revisi ke Pendaftar' },
                                             { value: 'rejected', label: 'Tolak Pendaftaran' },
                                         ]}
@@ -862,7 +885,7 @@ export default function RegistrationShow({
 
                                 <div>
                                     <label className="mb-1 block text-[12px] font-semibold">
-                                        Catatan Verifikator / Revisi
+                                        Catatan Panitia / Revisi
                                     </label>
                                     <textarea
                                         rows={3}
@@ -881,18 +904,16 @@ export default function RegistrationShow({
                                 <button
                                     type="submit"
                                     disabled={statusForm.processing}
-                                    className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-[2px] bg-[#0ac282] px-4 py-2.5 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-60"
+                                    className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-[2px] bg-[#01a9ac] px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-[#018e91] disabled:opacity-60"
                                 >
                                     <CheckCircle2 className="h-4 w-4" />
-                                    <span>
-                                        {statusForm.processing ? 'Menyimpan...' : 'Simpan Keputusan Verifikasi'}
-                                    </span>
+                                    <span>{statusForm.processing ? 'Menyimpan...' : 'Simpan Perubahan Status'}</span>
                                 </button>
                             </form>
                         </AdmintyCard>
                     )}
 
-                    {can('scores.manage') && (
+                    {selectionEnabled && can('scores.manage') && (
                         <AdmintyCard
                             title="Input Nilai Seleksi"
                             subtitle={`Komponen bobot jalur ${track.name}`}
@@ -1060,61 +1081,69 @@ export default function RegistrationShow({
             <AppModal
                 open={acceptModalOpen}
                 onClose={() => setAcceptModalOpen(false)}
-                title={
-                    isOfficiallyAccepted ? 'Perbarui Penetapan Jurusan Diterima' : 'Tetapkan Calon Murid Resmi Diterima'
-                }
+                title={isAccepted ? 'Perbarui Penetapan Penerimaan' : 'Tetapkan Calon Murid Diterima'}
                 subtitle={`${registration.full_name} · ${registration.registration_number ?? `#${registration.id}`}`}
                 headerIcon={<Award className="h-5 w-5 text-[#0ac282]" />}
                 size="md"
             >
                 <form onSubmit={submitDirectAccept} noValidate className="space-y-4">
-                    <div>
-                        <label className="mb-1.5 block text-[12.5px] font-semibold text-[var(--text-heading)]">
-                            Jurusan Resmi Diterima <span className="text-[#fe5d70]">*</span>
-                        </label>
-                        <CustomSelect
-                            value={acceptForm.data.accepted_major_id}
-                            onChange={(val) => acceptForm.setData('accepted_major_id', val)}
-                            options={acceptMajorOptions}
-                            placeholder="Pilih jurusan tujuan..."
-                            ariaLabel="Jurusan resmi diterima"
-                        />
-                        {acceptForm.errors.accepted_major_id && (
-                            <p className="mt-1.5 mb-0 text-[12px] text-[#fe5d70]">
-                                {acceptForm.errors.accepted_major_id}
-                            </p>
-                        )}
-                    </div>
+                    {majorSelectionEnabled && availableMajors.length > 0 && (
+                        <div>
+                            <label className="mb-1.5 block text-[12.5px] font-semibold text-[var(--text-heading)]">
+                                Jurusan / Peminatan Diterima
+                            </label>
+                            <CustomSelect
+                                value={acceptForm.data.accepted_major_id}
+                                onChange={(val) => acceptForm.setData('accepted_major_id', val)}
+                                options={acceptMajorOptions}
+                                placeholder="Pilih jurusan tujuan..."
+                                ariaLabel="Jurusan diterima"
+                            />
+                            {acceptForm.errors.accepted_major_id && (
+                                <p className="mt-1.5 mb-0 text-[12px] text-[#fe5d70]">
+                                    {acceptForm.errors.accepted_major_id}
+                                </p>
+                            )}
+                        </div>
+                    )}
 
                     <div>
                         <label className="mb-1.5 block text-[12.5px] font-semibold text-[var(--text-heading)]">
-                            Catatan Penetapan Panitia (Opsional)
+                            Catatan Panitia (Opsional)
                         </label>
                         <textarea
                             rows={2}
                             maxLength={500}
                             value={acceptForm.data.admin_note}
                             onChange={(e) => acceptForm.setData('admin_note', e.target.value)}
-                            placeholder="Contoh: Diterima langsung jalur prestasi / keputusan rapat panitia..."
+                            placeholder="Contoh: Diterima gelombang 1 / berkas lengkap..."
                             className="w-full rounded-[2px] border border-[var(--border-input)] bg-[var(--surface-input)] px-3 py-2 text-[12.5px] outline-none focus:border-[#01a9ac]"
                         />
                     </div>
 
-                    <ToggleRow
-                        size="sm"
-                        checked={acceptForm.data.allow_over_quota}
-                        onChange={(val) => acceptForm.setData('allow_over_quota', val)}
-                        label={
-                            <span className="text-[12px] text-[var(--text-primary)]">
-                                Izinkan melampaui kuota jurusan (khusus bila kursi tambahan disetujui panitia)
-                            </span>
-                        }
-                    />
+                    {strictQuotaEnforcement && (
+                        <ToggleRow
+                            size="sm"
+                            checked={acceptForm.data.allow_over_quota}
+                            onChange={(val) => acceptForm.setData('allow_over_quota', val)}
+                            label={
+                                <span className="text-[12px] text-[var(--text-primary)]">
+                                    Izinkan melampaui kuota jurusan (khusus bila kursi tambahan disetujui panitia)
+                                </span>
+                            }
+                        />
+                    )}
 
                     <div className="rounded-[4px] border border-[#0ac282]/30 bg-[#0ac282]/10 p-3 text-[12px] leading-relaxed text-[var(--text-primary)]">
-                        Peserta akan langsung masuk ke menu <strong>Murid Resmi Diterima</strong> dan{' '}
-                        <strong>Daftar Ulang</strong>, dapat mengunduh Surat Keterangan Lulus (SKL), serta menerima
-                        pemberitahuan di portal & WhatsApp (jika aktif).
+                        Peserta akan langsung tercatat di menu <strong>Murid Diterima</strong>
+                        {reregistrationEnabled ? (
+                            <>
+                                {' '}
+                                dan <strong>Daftar Ulang</strong>
+                            </>
+                        ) : null}
+                        , dapat mengunduh Surat Keterangan Lulus (SKL), serta menerima pemberitahuan di portal &
+                        WhatsApp (jika aktif).
                     </div>
 
                     <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--border-default)] pt-3">
@@ -1127,16 +1156,16 @@ export default function RegistrationShow({
                         </button>
                         <button
                             type="submit"
-                            disabled={acceptForm.processing || !acceptForm.data.accepted_major_id}
+                            disabled={acceptForm.processing}
                             className="inline-flex cursor-pointer items-center gap-1.5 rounded-[2px] bg-[#0ac282] px-4 py-2 text-[12.5px] font-semibold text-white hover:opacity-90 disabled:opacity-60"
                         >
                             <Award className="h-4 w-4" />
                             <span>
                                 {acceptForm.processing
                                     ? 'Menyimpan...'
-                                    : isOfficiallyAccepted
-                                      ? 'Simpan Perubahan Jurusan'
-                                      : 'Konfirmasi Resmi Diterima'}
+                                    : isAccepted
+                                      ? 'Simpan Perubahan'
+                                      : 'Konfirmasi Diterima'}
                             </span>
                         </button>
                     </div>

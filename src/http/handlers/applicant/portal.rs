@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use laravel::auth::Authenticated;
 use laravel::http::UploadedFile;
@@ -35,8 +35,8 @@ pub struct StartRegistrationInput {
 pub struct UpdateApplicantProfileInput {
     #[validate(required, max_length(150))]
     pub full_name: String,
-    #[validate(required, max_length(20))]
-    pub nisn: String,
+    #[validate(max_length(20))]
+    pub nisn: Option<String>,
     #[validate(max_length(20))]
     pub nik: Option<String>,
     #[validate(required, max_length(8))]
@@ -230,8 +230,8 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
                 .first()
                 .await?;
 
-            let accepted_major = if let Some(ref rr) = rereg {
-                Major::find(rr.accepted_major_id).await?
+            let accepted_major = if let Some(mid) = rereg.as_ref().and_then(|rr| rr.accepted_major_id) {
+                Major::find(mid).await?
             } else {
                 None
             };
@@ -280,6 +280,9 @@ pub async fn start(
     Authenticated(user): Authenticated<User>,
     Valid(form): Valid<StartRegistrationInput>,
 ) -> laravel::Result<Redirect> {
+    let school = SchoolSetting::current().await?;
+    let admission_cfg = school.effective_admission_config();
+
     let wave = AdmissionWave::find_or_fail(form.wave_id).await?;
     if wave.status != "open" {
         invalid!(wave_id => "Gelombang pendaftaran yang dipilih sedang tidak dibuka.");
@@ -290,25 +293,16 @@ pub async fn start(
         invalid!(track_id => "Jalur pendaftaran tidak valid untuk gelombang ini.");
     }
 
-    let unique_majors: Vec<u64> = {
-        let mut seen = HashSet::new();
-        form.major_ids.iter().copied().filter(|id| seen.insert(*id)).collect()
+    let unique_majors = match reg_actions::resolve_flexible_major_ids(
+        &form.major_ids,
+        track.max_major_choices,
+        admission_cfg.major_selection_enabled,
+    )
+    .await?
+    {
+        Ok(list) => list,
+        Err(msg) => invalid!(major_ids => msg),
     };
-
-    if unique_majors.is_empty() {
-        invalid!(major_ids => "Pilih minimal 1 jurusan / peminatan.");
-    }
-    if unique_majors.len() > track.max_major_choices.max(1) as usize {
-        invalid!(major_ids => "Jumlah pilihan jurusan melebihi batas maksimal jalur ini.");
-    }
-
-    let valid_major_count = Major::query()
-        .filter(Major::id.is_in(&unique_majors) & Major::is_active.eq(true))
-        .count()
-        .await?;
-    if valid_major_count != unique_majors.len() as u64 {
-        invalid!(major_ids => "Salah satu jurusan yang dipilih tidak tersedia.");
-    }
 
     let existing_in_wave = Registration::query()
         .filter(Registration::user_id.eq(user.id) & Registration::wave_id.eq(wave.id))
@@ -372,8 +366,13 @@ pub async fn update_profile(
         invalid!(full_name => "Biodata sudah dikunci karena pendaftaran telah dikirim.");
     }
 
-    let clean_nisn = match digits::validate_digits_only(&form.nisn, "NISN", 10, 10) {
-        Ok(v) => v,
+    let form_fields = FormField::ensure_defaults().await?;
+    let nisn_required = reg_actions::is_nisn_required(&form_fields);
+
+    let clean_nisn = match digits::validate_optional_digits(form.nisn.as_deref(), "NISN", 10, 10) {
+        Ok(Some(v)) => Some(v),
+        Ok(None) if nisn_required => invalid!(nisn => "Kolom NISN wajib diisi (10 digit angka)."),
+        Ok(None) => None,
         Err(msg) => invalid!(nisn => msg),
     };
     let clean_nik = match digits::validate_optional_digits(form.nik.as_deref(), "NIK", 16, 16) {
@@ -408,9 +407,9 @@ pub async fn update_profile(
             Err(msg) => invalid!(guardian_phone => msg),
         };
 
-    let form_fields = FormField::ensure_defaults().await?;
     let grad_year_str = form.graduation_year.map(|y| y.to_string());
     let mut sys_vals: HashMap<&str, Option<&str>> = HashMap::new();
+    sys_vals.insert("nisn", clean_nisn.as_deref());
     sys_vals.insert("nik", clean_nik.as_deref());
     sys_vals.insert("religion", form.religion.as_deref());
     sys_vals.insert("previous_school_npsn", clean_npsn.as_deref());
@@ -447,33 +446,35 @@ pub async fn update_profile(
         vec![registration.wave_id]
     };
 
-    let nisn_user_taken = User::query()
-        .filter(User::nisn.eq(&clean_nisn) & User::id.ne(user.id))
-        .exists()
-        .await?;
-    let nisn_reg_taken = if !nisn_user_taken && !year_wave_ids.is_empty() {
-        Registration::query()
-            .filter(
-                Registration::nisn.eq(&clean_nisn)
-                    & Registration::id.ne(registration.id)
-                    & Registration::wave_id.is_in(&year_wave_ids)
-                    & Registration::status.ne("rejected"),
-            )
+    if let Some(ref nisn_val) = clean_nisn {
+        let nisn_user_taken = User::query()
+            .filter(User::nisn.eq(nisn_val) & User::id.ne(user.id))
             .exists()
-            .await?
-    } else {
-        false
-    };
-    if nisn_user_taken || nisn_reg_taken {
-        let _ = inertia::flash(
-            "portal_duplicate_help",
-            json!({
-                "field": "nisn",
-                "value": clean_nisn,
-                "message": "NISN ini sudah tercatat pada pendaftaran sebelumnya dan aman tersimpan. Anda tidak perlu mengisi dari awal — keluar lalu masuk ke akun lama (bisa pakai Kode WA / Lupa Sandi) atau hubungi panitia.",
-            }),
-        );
-        invalid!(nisn => "NISN ini sudah tercatat pada pendaftaran lain. Silakan masuk ke akun sebelumnya atau hubungi panitia SPMB.");
+            .await?;
+        let nisn_reg_taken = if !nisn_user_taken && !year_wave_ids.is_empty() {
+            Registration::query()
+                .filter(
+                    Registration::nisn.eq(nisn_val)
+                        & Registration::id.ne(registration.id)
+                        & Registration::wave_id.is_in(&year_wave_ids)
+                        & Registration::status.ne("rejected"),
+                )
+                .exists()
+                .await?
+        } else {
+            false
+        };
+        if nisn_user_taken || nisn_reg_taken {
+            let _ = inertia::flash(
+                "portal_duplicate_help",
+                json!({
+                    "field": "nisn",
+                    "value": nisn_val,
+                    "message": "NISN ini sudah tercatat pada pendaftaran sebelumnya dan aman tersimpan. Anda tidak perlu mengisi dari awal — keluar lalu masuk ke akun lama (bisa pakai Kode WA / Lupa Sandi) atau hubungi panitia.",
+                }),
+            );
+            invalid!(nisn => "NISN ini sudah tercatat pada pendaftaran lain. Silakan masuk ke akun sebelumnya atau hubungi panitia SPMB.");
+        }
     }
 
     if let Some(ref nik_val) = clean_nik
@@ -521,7 +522,7 @@ pub async fn update_profile(
     let clean_prev_school = form.previous_school_name.trim().to_owned();
     update!(registration {
         full_name: form.full_name.trim().to_owned(),
-        nisn: Some(clean_nisn.clone()),
+        nisn: clean_nisn.clone(),
         nik: clean_nik,
         gender: Some(gender),
         birth_place: Some(form.birth_place.trim().to_owned()),
@@ -539,14 +540,18 @@ pub async fn update_profile(
 
     // Sync NISN, Tanggal Lahir & Asal Sekolah onto the applicant's User profile so login via NISN works seamlessly
     if let Some(mut account) = User::find(user.id).await? {
-        let nisn_conflict = User::query()
-            .filter(User::nisn.eq(&clean_nisn) & User::id.ne(account.id))
-            .exists()
-            .await?;
-        let next_nisn = if nisn_conflict {
-            account.nisn.clone()
+        let next_nisn = if let Some(ref nisn_val) = clean_nisn {
+            let nisn_conflict = User::query()
+                .filter(User::nisn.eq(nisn_val) & User::id.ne(account.id))
+                .exists()
+                .await?;
+            if nisn_conflict {
+                account.nisn.clone()
+            } else {
+                Some(nisn_val.clone())
+            }
         } else {
-            Some(clean_nisn)
+            account.nisn.clone()
         };
         let next_birth_date = form.birth_date.or(account.birth_date);
         let _ = update!(account {
@@ -747,7 +752,12 @@ pub async fn submit(
         invalid!(status => "Pendaftaran sudah dikirim sebelumnya.");
     }
 
-    if registration.nisn.as_deref().unwrap_or("").trim().is_empty()
+    let school = SchoolSetting::current().await?;
+    let admission_cfg = school.effective_admission_config();
+    let form_fields = FormField::ensure_defaults().await?;
+    let nisn_required = reg_actions::is_nisn_required(&form_fields);
+
+    if (nisn_required && registration.nisn.as_deref().unwrap_or("").trim().is_empty())
         || registration.phone_wa.as_deref().unwrap_or("").trim().is_empty()
         || registration
             .previous_school_name
@@ -756,15 +766,29 @@ pub async fn submit(
             .trim()
             .is_empty()
     {
-        invalid!(full_name => "Lengkapi Biodata Siswa (NISN, WhatsApp, Asal Sekolah) terlebih dahulu sebelum mengirim.");
+        if nisn_required {
+            invalid!(full_name => "Lengkapi Biodata Siswa (NISN, WhatsApp, Asal Sekolah) terlebih dahulu sebelum mengirim.");
+        }
+        invalid!(full_name => "Lengkapi Biodata Siswa (WhatsApp dan Asal Sekolah) terlebih dahulu sebelum mengirim.");
     }
 
     let choice_count = RegistrationMajorChoice::query()
         .filter(RegistrationMajorChoice::registration_id.eq(registration.id))
         .count()
         .await?;
-    if choice_count == 0 {
-        invalid!(major_ids => "Pilih minimal 1 jurusan sebelum mengirim pendaftaran.");
+    if choice_count == 0 && admission_cfg.major_selection_enabled {
+        let active_majors = Major::query()
+            .filter(Major::is_active.eq(true))
+            .order_by(Major::sort_order.asc())
+            .order_by(Major::id.asc())
+            .limit(2)
+            .get()
+            .await?;
+        if active_majors.len() == 1 {
+            reg_actions::sync_major_choices(registration.id, &[active_majors[0].id]).await?;
+        } else if active_majors.len() > 1 {
+            invalid!(major_ids => "Pilih minimal 1 jurusan sebelum mengirim pendaftaran.");
+        }
     }
 
     let required_docs = TrackDocumentRequirement::query()
@@ -795,7 +819,6 @@ pub async fn submit(
         }
     }
 
-    let school = SchoolSetting::current().await?;
     let wave = AdmissionWave::find_or_fail(registration.wave_id).await?;
     let track = AdmissionTrack::find_or_fail(registration.track_id).await?;
     let year = AcademicYear::find_or_fail(wave.academic_year_id).await?;
@@ -806,24 +829,71 @@ pub async fn submit(
         .unwrap_or_else(|| reg_actions::generate_registration_number(&year.name, registration.id));
 
     let needs_payment = reg_actions::requires_registration_payment(&school, &wave, &track);
+    let was_revision = registration.status == "revision_required";
 
-    let (next_status, flash_msg) = if needs_payment {
+    let payment_settled = if needs_payment {
         let invoice = reg_actions::ensure_registration_invoice(&registration, &wave).await?;
-        if invoice.status == "paid" {
-            (
-                "submitted".to_owned(),
-                "Pendaftaran berhasil dikirim dan masuk antrean verifikasi panitia.",
-            )
+        invoice.status == "paid"
+    } else {
+        true
+    };
+
+    // Determine whether Auto-Accept applies cleanly (respects optional strict_quota_enforcement)
+    let mut auto_accept_major_id: Option<u64> = None;
+    let mut auto_accept_blocked_by_quota = false;
+    let should_auto_accept = if payment_settled && admission_cfg.is_auto_accept() {
+        let target_mid =
+            reg_actions::resolve_accepted_major_id(None, registration.id, admission_cfg.major_selection_enabled)
+                .await?;
+        auto_accept_major_id = target_mid;
+        if admission_cfg.strict_quota_enforcement
+            && let Some(mid) = target_mid
+            && let Some(major) = Major::find(mid).await?
+            && major.total_quota > 0
+        {
+            let counts = crate::http::handlers::admin::accepted::accepted_counts_by_major(wave.id).await?;
+            let used = counts.get(&mid).copied().unwrap_or(0);
+            if used >= major.total_quota as u64 {
+                auto_accept_blocked_by_quota = true;
+                false
+            } else {
+                true
+            }
         } else {
-            (
-                "pending_payment".to_owned(),
-                "Nomor pendaftaran diterbitkan. Silakan selesaikan pembayaran dan unggah bukti transfer.",
-            )
+            true
         }
+    } else {
+        false
+    };
+
+    let (next_status, flash_msg) = if !payment_settled {
+        (
+            "pending_payment".to_owned(),
+            "Nomor pendaftaran diterbitkan. Silakan selesaikan pembayaran dan unggah bukti transfer.",
+        )
+    } else if should_auto_accept {
+        (
+            "accepted".to_owned(),
+            if admission_cfg.reregistration_module_enabled {
+                "Selamat! Pendaftaran berhasil dikirim dan Anda langsung dinyatakan DITERIMA. Silakan lakukan konfirmasi Daftar Ulang."
+            } else {
+                "Selamat! Pendaftaran berhasil dikirim dan Anda langsung dinyatakan DITERIMA. Surat Keterangan Lulus siap diunduh."
+            },
+        )
+    } else if auto_accept_blocked_by_quota {
+        (
+            "submitted".to_owned(),
+            "Pendaftaran berhasil dikirim. Kuota jurusan pilihan saat ini penuh sehingga formulir masuk antrean peninjauan panitia.",
+        )
+    } else if needs_payment {
+        (
+            "submitted".to_owned(),
+            "Pendaftaran berhasil dikirim dan masuk antrean verifikasi panitia.",
+        )
     } else {
         (
             "submitted".to_owned(),
-            "Pendaftaran berhasil dikirim (GRATIS Rp 0)! Berkas Anda masuk antrean verifikasi panitia.",
+            "Pendaftaran berhasil dikirim (GRATIS Rp 0)! Berkas Anda masuk antrean pemeriksaan panitia.",
         )
     };
 
@@ -835,58 +905,102 @@ pub async fn submit(
     })
     .await?;
 
-    let _ = rbac::record_audit(
-        Some(user.id),
-        "registration.submit",
-        "Registration",
-        Some(registration.id.to_string()),
-        format!(
-            "Pendaftar {} mengirim formulir {} (status: {})",
-            registration.full_name, reg_number, next_status
-        ),
-        None,
-        None,
-        Some(request.ip().to_string()),
-    )
-    .await;
-
-    if let Some(ref phone) = registration.phone_wa {
-        let _ = jobs::queue_template_if_enabled(
-            "registration_submitted",
-            phone,
-            &registration.full_name,
-            Some(registration.id),
-            &[
-                ("name", &registration.full_name),
-                ("school_name", &school.school_name),
-                ("registration_number", &reg_number),
-            ],
-            "Halo {{name}}, formulir SPMB Anda di {{school_name}} diterima dengan nomor {{registration_number}}.",
+    if should_auto_accept {
+        let summary = format!(
+            "Pendaftar {} diterima otomatis saat mengirim formulir {}",
+            registration.full_name, reg_number
+        );
+        let (updated_reg, _) = reg_actions::finalize_acceptance(
+            &school,
+            &wave,
+            registration,
+            reg_actions::AcceptRegistrationOptions {
+                actor_user_id: Some(user.id),
+                accepted_major_id: auto_accept_major_id,
+                admin_note: Some("Diterima otomatis sesuai alur penerimaan sekolah".to_owned()),
+                allow_over_quota: !admission_cfg.strict_quota_enforcement,
+                ip_address: Some(request.ip().to_string()),
+                audit_action: "registration.auto_accept",
+                audit_summary: summary,
+                send_whatsapp: true,
+            },
+        )
+        .await?;
+        registration = updated_reg;
+    } else {
+        let _ = rbac::record_audit(
+            Some(user.id),
+            "registration.submit",
+            "Registration",
+            Some(registration.id.to_string()),
+            format!(
+                "Pendaftar {} mengirim formulir {} (status: {})",
+                registration.full_name, reg_number, next_status
+            ),
+            None,
+            None,
+            Some(request.ip().to_string()),
         )
         .await;
+
+        if let Some(ref phone) = registration.phone_wa {
+            let _ = jobs::queue_template_if_enabled(
+                "registration_submitted",
+                phone,
+                &registration.full_name,
+                Some(registration.id),
+                &[
+                    ("name", &registration.full_name),
+                    ("school_name", &school.school_name),
+                    ("registration_number", &reg_number),
+                ],
+                "Halo {{name}}, formulir SPMB Anda di {{school_name}} diterima dengan nomor {{registration_number}}.",
+            )
+            .await;
+        }
     }
 
     let major_ids = in_app_notifications::registration_major_ids(registration.id)
         .await
         .unwrap_or_default();
-    let is_resubmit = registration.status == "revision_required";
     let _ = in_app_notifications::notify_admins(in_app_notifications::AdminNotificationInput {
         permission_key: Some("registrations.view"),
         major_ids: &major_ids,
         exclude_user_id: None,
-        category: if is_resubmit {
+        category: if should_auto_accept {
+            "applicant_auto_accepted"
+        } else if was_revision {
             "applicant_resubmitted"
         } else {
             "applicant_submitted"
         },
-        severity: if is_resubmit { "warning" } else { "info" },
-        title: if is_resubmit {
+        severity: if should_auto_accept {
+            "success"
+        } else if was_revision {
+            "warning"
+        } else {
+            "info"
+        },
+        title: if should_auto_accept {
+            format!("Pendaftar Baru Diterima Otomatis: {}", registration.full_name)
+        } else if was_revision {
             format!("Revisi Dikirim: {}", registration.full_name)
         } else {
             format!("Formulir Masuk: {}", registration.full_name)
         },
-        body: format!("Nomor {reg_number} (Jalur {}) siap diperiksa.", track.name),
-        action_url: Some(format!("/admin/registrations/{}", registration.id)),
+        body: if should_auto_accept {
+            format!(
+                "Nomor {reg_number} (Jalur {}) otomatis tercatat di Murid Diterima.",
+                track.name
+            )
+        } else {
+            format!("Nomor {reg_number} (Jalur {}) siap diperiksa.", track.name)
+        },
+        action_url: Some(if should_auto_accept {
+            "/admin/accepted".to_owned()
+        } else {
+            format!("/admin/registrations/{}", registration.id)
+        }),
         entity_type: Some("Registration"),
         entity_id: Some(registration.id),
     })
@@ -904,7 +1018,9 @@ pub async fn submit(
         } else {
             None
         };
-        let status_label = if next_status == "pending_payment" {
+        let status_label = if should_auto_accept {
+            "Diterima Otomatis"
+        } else if next_status == "pending_payment" {
             "Menunggu Pembayaran"
         } else {
             "Antre Verifikasi"
@@ -1031,10 +1147,22 @@ pub(crate) async fn render_skl_pdf_response(registration: &Registration) -> lara
 
     let rereg = Reregistration::query()
         .filter(Reregistration::registration_id.eq(registration.id))
-        .first_or_fail()
+        .first()
         .await?;
-    let major = Major::find_or_fail(rereg.accepted_major_id).await?;
+    let major = if let Some(mid) = rereg.as_ref().and_then(|rr| rr.accepted_major_id) {
+        Major::find(mid).await?
+    } else if let Some(choice) = RegistrationMajorChoice::query()
+        .filter(RegistrationMajorChoice::registration_id.eq(registration.id))
+        .order_by(RegistrationMajorChoice::priority.asc())
+        .first()
+        .await?
+    {
+        Major::find(choice.major_id).await?
+    } else {
+        None
+    };
     let school = SchoolSetting::current().await?;
+    let admission_cfg = school.effective_admission_config();
     let wave = AdmissionWave::find_or_fail(registration.wave_id).await?;
     let year = AcademicYear::find_or_fail(wave.academic_year_id).await?;
     let track = AdmissionTrack::find_or_fail(registration.track_id).await?;
@@ -1062,13 +1190,26 @@ pub(crate) async fn render_skl_pdf_response(registration: &Registration) -> lara
             .unwrap_or_else(|| "-".to_owned()),
         wave_name: wave.name,
         track_name: track.name,
-        accepted_major: format!("{} ({})", major.name, major.code),
-        final_score: registration
-            .final_score
-            .as_ref()
-            .map(|s| s.to_string())
+        accepted_major: major
+            .map(|m| format!("{} ({})", m.name, m.code))
             .unwrap_or_else(|| "-".to_owned()),
-        reregistration_status: rereg.status.to_uppercase(),
+        final_score: if admission_cfg.selection_module_enabled {
+            registration
+                .final_score
+                .as_ref()
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| "-".to_owned())
+        } else {
+            "-".to_owned()
+        },
+        reregistration_status: if admission_cfg.reregistration_module_enabled {
+            rereg
+                .as_ref()
+                .map(|rr| rr.status.to_uppercase())
+                .unwrap_or_else(|| "PENDING".to_owned())
+        } else {
+            "-".to_owned()
+        },
         qr_token: registration.qr_token.clone(),
         generated_at: datetime::format_now_long(&dt_cfg),
     };
@@ -1128,9 +1269,10 @@ pub async fn confirm_reregistration(
     )
     .await;
 
+    let rereg_majors: Vec<u64> = rereg.accepted_major_id.into_iter().collect();
     let _ = in_app_notifications::notify_admins(in_app_notifications::AdminNotificationInput {
         permission_key: Some("reregistrations.manage"),
-        major_ids: &[rereg.accepted_major_id],
+        major_ids: &rereg_majors,
         exclude_user_id: None,
         category: "reregistration_confirmed",
         severity: "success",

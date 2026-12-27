@@ -1,4 +1,4 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { ArrowLeft, CheckCircle2, Save, Shield, UserPlus } from 'lucide-react';
 import { useMemo } from 'react';
 import type { FormEvent } from 'react';
@@ -10,7 +10,7 @@ import { DateInput } from '../../../components/ui/DateInput';
 import { NumericInput } from '../../../components/ui/NumericInput';
 import { ToggleRow } from '../../../components/ui/ToggleSwitch';
 import { useDateFormat } from '../../../lib/datetime';
-import type { CustomFieldValues, FormConfigData, FormFieldItem } from '../../../types/spmb';
+import type { CustomFieldValues, FormConfigData, FormFieldItem, SharedProps } from '../../../types/spmb';
 
 interface WaveOption {
     id: number;
@@ -43,6 +43,7 @@ interface ManualCreateProps {
     formConfig?: FormConfigData;
     scopedMajorIds: number[] | null;
     canDirectVerify: boolean;
+    canDirectAccept?: boolean;
 }
 
 export default function RegistrationManualCreate({
@@ -54,7 +55,13 @@ export default function RegistrationManualCreate({
     formConfig,
     scopedMajorIds,
     canDirectVerify,
+    canDirectAccept = false,
 }: ManualCreateProps) {
+    const page = usePage<SharedProps>();
+    const admissionCfg = page.props.school.admission_config;
+    const majorSelectionEnabled = admissionCfg?.major_selection_enabled ?? true;
+    const isAutoAccept = admissionCfg?.flow_mode === 'auto_accept';
+    const allowDirectAccept = canDirectAccept || canDirectVerify;
     const { formatDateRange } = useDateFormat();
     const defaultWave = waves.find((w) => w.status === 'open') ?? waves[0];
 
@@ -105,7 +112,7 @@ export default function RegistrationManualCreate({
     }>({
         wave_id: defaultWave?.id ?? 0,
         track_id: tracks[0]?.id ?? 0,
-        major_ids: majors[0] ? [majors[0].id] : [],
+        major_ids: majorSelectionEnabled && majors[0] ? [majors[0].id] : [],
         full_name: '',
         nisn: '',
         nik: '',
@@ -128,7 +135,7 @@ export default function RegistrationManualCreate({
         guardian_phone: '',
         applicant_email: '',
         initial_password: '',
-        initial_status: 'submitted',
+        initial_status: isAutoAccept && allowDirectAccept ? 'accepted' : 'submitted',
         send_whatsapp: true,
         custom_fields: {},
     });
@@ -202,8 +209,16 @@ export default function RegistrationManualCreate({
             <form onSubmit={handleSubmit} noValidate className="space-y-6">
                 {/* 1. Gelombang, Jalur & Jurusan */}
                 <AdmintyCard
-                    title="1. Pilihan Gelombang, Jalur & Jurusan"
-                    subtitle="Pilih gelombang, jalur seleksi, dan urutan prioritas jurusan calon murid"
+                    title={
+                        majorSelectionEnabled && majors.length > 0
+                            ? '1. Pilihan Gelombang, Jalur & Jurusan'
+                            : '1. Pilihan Gelombang & Jalur'
+                    }
+                    subtitle={
+                        majorSelectionEnabled && majors.length > 0
+                            ? 'Pilih gelombang, jalur pendaftaran, dan pilihan jurusan calon murid'
+                            : 'Pilih gelombang dan jalur pendaftaran calon murid'
+                    }
                     topBorder="primary"
                 >
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -245,46 +260,49 @@ export default function RegistrationManualCreate({
                         </div>
                     </div>
 
-                    <div className="mt-5">
-                        <label className="mb-2 block text-[13px] font-semibold">
-                            Pilihan Jurusan (Maks {selectedTrack?.max_major_choices ?? 1} pilihan — klik berurutan) *
-                        </label>
-                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                            {majors.map((major) => {
-                                const priorityIdx = form.data.major_ids.indexOf(major.id);
-                                const selected = priorityIdx >= 0;
-                                return (
-                                    <button
-                                        key={major.id}
-                                        type="button"
-                                        onClick={() => toggleMajor(major.id)}
-                                        className={`flex min-h-[54px] cursor-pointer items-center justify-between gap-2 rounded-[4px] border p-3 text-left transition-colors ${
-                                            selected
-                                                ? 'border-[#01a9ac] bg-[#01a9ac]/10'
-                                                : 'border-[var(--border-default)] hover:border-[#01a9ac]/60'
-                                        }`}
-                                    >
-                                        <div className="min-w-0">
-                                            <div className="truncate text-[13px] font-bold text-[var(--text-heading)]">
-                                                {major.code} — {major.name}
+                    {majorSelectionEnabled && majors.length > 0 && (
+                        <div className="mt-5">
+                            <label className="mb-2 block text-[13px] font-semibold">
+                                Pilihan Jurusan (Maks {selectedTrack?.max_major_choices ?? 1} pilihan — klik berurutan)
+                                {majors.length > 1 ? ' *' : ''}
+                            </label>
+                            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                                {majors.map((major) => {
+                                    const priorityIdx = form.data.major_ids.indexOf(major.id);
+                                    const selected = priorityIdx >= 0;
+                                    return (
+                                        <button
+                                            key={major.id}
+                                            type="button"
+                                            onClick={() => toggleMajor(major.id)}
+                                            className={`flex min-h-[54px] cursor-pointer items-center justify-between gap-2 rounded-[4px] border p-3 text-left transition-colors ${
+                                                selected
+                                                    ? 'border-[#01a9ac] bg-[#01a9ac]/10'
+                                                    : 'border-[var(--border-default)] hover:border-[#01a9ac]/60'
+                                            }`}
+                                        >
+                                            <div className="min-w-0">
+                                                <div className="truncate text-[13px] font-bold text-[var(--text-heading)]">
+                                                    {major.code} — {major.name}
+                                                </div>
+                                                <div className="text-[11px] text-[var(--text-muted)]">
+                                                    Kuota {major.total_quota} kursi
+                                                </div>
                                             </div>
-                                            <div className="text-[11px] text-[var(--text-muted)]">
-                                                Kuota {major.total_quota} kursi
-                                            </div>
-                                        </div>
-                                        {selected && (
-                                            <span className="shrink-0 rounded-full bg-[#01a9ac] px-2.5 py-0.5 text-[11px] font-bold text-white">
-                                                #{priorityIdx + 1}
-                                            </span>
-                                        )}
-                                    </button>
-                                );
-                            })}
+                                            {selected && (
+                                                <span className="shrink-0 rounded-full bg-[#01a9ac] px-2.5 py-0.5 text-[11px] font-bold text-white">
+                                                    #{priorityIdx + 1}
+                                                </span>
+                                            )}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            {form.errors.major_ids && (
+                                <p className="mt-1.5 mb-0 text-[12px] text-[#fe5d70]">{form.errors.major_ids}</p>
+                            )}
                         </div>
-                        {form.errors.major_ids && (
-                            <p className="mt-1.5 mb-0 text-[12px] text-[#fe5d70]">{form.errors.major_ids}</p>
-                        )}
-                    </div>
+                    )}
                 </AdmintyCard>
 
                 {/* 2. Biodata & Asal Sekolah */}
@@ -310,23 +328,25 @@ export default function RegistrationManualCreate({
                             )}
                         </div>
 
-                        <div>
-                            <label className="mb-1 block text-[13px] font-semibold">
-                                {fieldLabel('nisn', 'NISN')} *
-                            </label>
-                            <NumericInput
-                                required
-                                exactLength={10}
-                                showCounter
-                                value={form.data.nisn}
-                                onChange={(digits) => form.setData('nisn', digits)}
-                                placeholder="10 digit angka NISN"
-                                className="min-h-[40px] w-full rounded-[2px] border border-[var(--border-input)] bg-[var(--surface-input)] px-3 py-2 text-[13px] outline-none focus:border-[#01a9ac]"
-                            />
-                            {form.errors.nisn && (
-                                <p className="mt-1 mb-0 text-[12px] text-[#fe5d70]">{form.errors.nisn}</p>
-                            )}
-                        </div>
+                        {isFieldVisible('nisn') && (
+                            <div>
+                                <label className="mb-1 block text-[13px] font-semibold">
+                                    {fieldLabel('nisn', 'NISN')} {isFieldRequired('nisn') ? '*' : '(Opsional)'}
+                                </label>
+                                <NumericInput
+                                    required={isFieldRequired('nisn')}
+                                    exactLength={10}
+                                    showCounter
+                                    value={form.data.nisn}
+                                    onChange={(digits) => form.setData('nisn', digits)}
+                                    placeholder={fieldPlaceholder('nisn', '10 digit angka NISN')}
+                                    className="min-h-[40px] w-full rounded-[2px] border border-[var(--border-input)] bg-[var(--surface-input)] px-3 py-2 text-[13px] outline-none focus:border-[#01a9ac]"
+                                />
+                                {form.errors.nisn && (
+                                    <p className="mt-1 mb-0 text-[12px] text-[#fe5d70]">{form.errors.nisn}</p>
+                                )}
+                            </div>
+                        )}
 
                         {isFieldVisible('nik') && (
                             <div>
@@ -730,6 +750,9 @@ export default function RegistrationManualCreate({
                                     { value: 'submitted', label: 'Terkirim — Masuk Antrean Verifikasi' },
                                     ...(canDirectVerify
                                         ? [{ value: 'verified', label: 'Langsung Terverifikasi Lengkap' }]
+                                        : []),
+                                    ...(allowDirectAccept
+                                        ? [{ value: 'accepted', label: 'Langsung Diterima (Masuk Murid Diterima)' }]
                                         : []),
                                 ]}
                             />

@@ -56,7 +56,7 @@ pub struct SelectionResult {
 pub struct Reregistration {
     pub id: u64,
     pub registration_id: u64,
-    pub accepted_major_id: u64,
+    pub accepted_major_id: Option<u64>,
     #[default]
     pub status: String,
     pub applicant_note: Option<String>,

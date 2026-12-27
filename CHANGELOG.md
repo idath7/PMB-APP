@@ -2,6 +2,23 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.26.0] - 2026-12-28
+
+### Ditambahkan
+- **Sistem Alur Penerimaan Fleksibel & Modular di Menu Pengaturan (Tab "Alur Penerimaan"):**
+  - Sekolah kini dapat memilih 3 gaya alur penerimaan sesuai kebijakan masing-masing: **Terima Langsung Panitia** (bawaan — ringkas tanpa seleksi & perangkingan), **Otomatis Diterima** (calon murid langsung masuk daftar Murid Diterima begitu formulir terkirim), atau **Seleksi & Perangkingan** (untuk sekolah bersyarat tes/nilai/ranking).
+  - Menyediakan 5 saklar modular independen: **Modul Seleksi & Perangkingan** (nonaktif secara default), **Modul Daftar Ulang**, **Pilihan Jurusan / Peminatan**, **Pembatasan Kuota Ketat** (nonaktif secara default agar kuota menjadi informasi tanpa menghambat penerimaan), serta **Izinkan Terima dari Status Draft**.
+  - Menambahkan dukungan jenjang sekolah lengkap (**SD, MI, SMP, MTs, SMA, MA, SMK, Pesantren, PKBM, dan Umum**).
+- **Aksi Terima Cepat, Ceklis Terima Massal & Input Manual Langsung Diterima:**
+  - Menambahkan tombol **Terima** 1-klik langsung di setiap baris tabel **Data Pendaftar**, kotak ceklis untuk **Terima Terpilih (Massal)** sekaligus dalam satu tindakan, opsi status awal **Langsung Diterima** pada **Input Siswa Manual**, serta kebebasan mengubah maupun membatalkan status diterima dari panel detail oleh panitia pemegang hak akses verifikasi.
+- **Fleksibilitas NISN & Sekolah Tanpa Jurusan:**
+  - Membuka kunci kolom **NISN** di **Kelola Formulir** agar sekolah dapat mengaturnya sebagai opsional atau disembunyikan, serta memungkinkan pendaftaran, penetapan diterima, dan cetak Surat Keterangan Diterima tanpa wajib memilih jurusan bagi sekolah non-penjurusan (seperti SD/MI/SMP/MTs).
+
+### Diperbaiki
+- **Navigasi & Antarmuka Adaptif Tanpa Istilah Berlebihan:**
+  - Menu **Seleksi & Perangkingan**, **Matriks Kuota**, **Daftar Ulang**, **Jurusan / Peminatan**, kotak input nilai, dan kolom skor kini otomatis tersembunyi saat modulnya dinonaktifkan agar panel panitia maupun portal calon murid lebih bersih.
+  - Merapikan seluruh label, status, dokumen ekspor Excel/PDF, dan notifikasi agar lugas tanpa pengulangan kata "Resmi" (**Murid Diterima**, **Diterima**, **Tetapkan Diterima**).
+
 ## [1.25.0] - 2026-12-28
 
 ### Ditambahkan

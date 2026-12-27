@@ -650,7 +650,7 @@ export default function Welcome({
                             <div>
                                 <span className="inline-flex items-center gap-1.5 text-[12px] font-bold tracking-wider text-[#01a9ac] uppercase">
                                     <CalendarRange className="h-3.5 w-3.5" />
-                                    <span>Agenda Resmi</span>
+                                    <span>Agenda SPMB</span>
                                 </span>
                                 <h2 className="portal-heading-lg mt-1 mb-0 font-extrabold tracking-tight text-[var(--text-heading)]">
                                     Jadwal Gelombang SPMB {activeYear ? `TA ${activeYear.name}` : ''}
@@ -788,7 +788,7 @@ export default function Welcome({
                                 <p className="mt-1 mb-0 text-[13px] text-[var(--text-muted)]">
                                     {showQuotaCapacity
                                         ? `Distribusi kursi penerimaan pada ${openWave?.name ?? 'gelombang aktif'}`
-                                        : `Program jurusan resmi yang dibuka di ${schoolDetail.school_name}`}
+                                        : `Program jurusan yang dibuka di ${schoolDetail.school_name}`}
                                 </p>
                             </div>
 
@@ -1224,7 +1224,7 @@ export default function Welcome({
                         <div className="max-w-2xl">
                             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1 text-[11.5px] font-bold tracking-wide uppercase backdrop-blur-sm">
                                 <GraduationCap className="h-3.5 w-3.5 text-[#0df3a3]" />
-                                <span>{activeYear ? `Tahun Ajaran ${activeYear.name}` : 'SPMB Resmi'}</span>
+                                <span>{activeYear ? `Tahun Ajaran ${activeYear.name}` : 'SPMB'}</span>
                             </span>
                             <h2 className="portal-heading-lg mt-3 mb-2 font-extrabold">
                                 Siap Bergabung Bersama {schoolDetail.school_name}?
@@ -1468,7 +1468,7 @@ export default function Welcome({
                     </div>
 
                     <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-default)] pt-6 text-[12px] text-[var(--text-muted)]">
-                        <div>{portalContent.footer_note || `Portal Resmi SPMB ${schoolDetail.school_name}`}</div>
+                        <div>{portalContent.footer_note || `Portal SPMB ${schoolDetail.school_name}`}</div>
                         <div>
                             {schoolDetail.school_name}
                             {activeYear ? ` · Tahun Ajaran ${activeYear.name}` : ''}

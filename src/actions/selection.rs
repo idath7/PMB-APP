@@ -367,13 +367,13 @@ pub async fn run_wave_selection(
                             .await?
                         {
                             update!(existing_rereg {
-                                accepted_major_id: major_id,
+                                accepted_major_id: Some(major_id),
                             })
                             .await?;
                         } else {
                             create!(Reregistration {
                                 registration_id: reg.id,
-                                accepted_major_id: major_id,
+                                accepted_major_id: Some(major_id),
                                 status: "pending".to_owned(),
                             })
                             .await?;

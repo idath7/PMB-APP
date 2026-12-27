@@ -279,6 +279,7 @@ pub async fn index(
             FROM registrations r
             JOIN reregistrations rr ON rr.registration_id = r.id
             WHERE r.status <> 'draft'
+              AND rr.accepted_major_id IS NOT NULL
               AND ({no_wave_filter} OR r.wave_id IN ({...wave_ids}))
               AND ({no_major_filter} OR EXISTS (
                   SELECT 1 FROM registration_major_choices sc

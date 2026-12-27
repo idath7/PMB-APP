@@ -6,7 +6,7 @@ use crate::actions::in_app_notifications::{self, AUDIENCE_ADMIN, AUDIENCE_APPLIC
 use crate::actions::rbac::{self, RoleSummary};
 use crate::config::version;
 use crate::http::middleware::last_view;
-use crate::models::{SchoolSetting, User, UserPreference};
+use crate::models::{AdmissionWorkflowConfig, SchoolSetting, User, UserPreference};
 use crate::support::admin_auth;
 
 #[derive(Serialize)]
@@ -43,6 +43,7 @@ struct SchoolProp {
     date_format: String,
     use_24_hour_clock: bool,
     payment_module_enabled: bool,
+    admission_config: AdmissionWorkflowConfig,
     openwa_enabled: bool,
     default_theme_mode: String,
     enforce_global_theme: bool,
@@ -176,6 +177,7 @@ impl inertia::Middleware for HandleInertiaRequests {
         let app_name = school.school_name.clone();
         let school_logo_url = school.school_logo_url();
         let app_logo_url = school.app_logo_url();
+        let admission_config = school.effective_admission_config();
         let school_prop = SchoolProp {
             app_name: school.app_name,
             school_name: school.school_name,
@@ -188,6 +190,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             date_format: school.date_format,
             use_24_hour_clock: school.use_24_hour_clock,
             payment_module_enabled: school.payment_module_enabled,
+            admission_config,
             openwa_enabled: school.openwa_enabled,
             default_theme_mode: school.default_theme_mode,
             enforce_global_theme: school.enforce_global_theme,

@@ -1,6 +1,7 @@
 use app::actions::rbac;
 use app::models::{
-    AdmissionTrack, AdmissionWave, AuditLog, Major, Registration, RegistrationMajorChoice, Reregistration, User,
+    AdmissionTrack, AdmissionWave, AdmissionWorkflowConfig, AuditLog, Major, Registration, RegistrationMajorChoice,
+    Reregistration, SchoolSetting, User,
 };
 use app::seeders;
 use laravel::model::{create, update};
@@ -14,9 +15,23 @@ async fn direct_accept_validates_rbac_draft_quota_creates_reregistration_and_log
     app.seed(seeders::rbac).await;
     app.seed(seeders::spmb_master).await;
 
+    // Enable strict quota & disallow draft acceptance explicitly to verify guard behavior
+    let mut settings = SchoolSetting::current().await?;
+    update!(settings {
+        admission_config_json: Some(AdmissionWorkflowConfig {
+            flow_mode: "direct_accept".to_owned(),
+            selection_module_enabled: false,
+            reregistration_module_enabled: true,
+            strict_quota_enforcement: true,
+            major_selection_enabled: true,
+            allow_accept_from_draft: false,
+        }),
+    })
+    .await?;
+
     let super_admin = User::factory().super_admin().create().await?;
-    let verifikator = User::factory().admin().create().await?;
-    rbac::assign_role_by_slug(verifikator.id, "verifikator", None).await?;
+    let bendahara = User::factory().admin().create().await?;
+    rbac::assign_role_by_slug(bendahara.id, "bendahara", None).await?;
 
     let wave = AdmissionWave::query().first_or_fail().await?;
     let track = AdmissionTrack::query().first_or_fail().await?;
@@ -28,7 +43,7 @@ async fn direct_accept_validates_rbac_draft_quota_creates_reregistration_and_log
     // Tight quota of 1 seat to verify quota guard + explicit override
     update!(major { total_quota: 1 }).await?;
 
-    // 1. Draft registration cannot be directly accepted
+    // 1. Draft registration cannot be directly accepted when allow_accept_from_draft=false
     let u_draft = User::factory().create().await?;
     let reg_draft = create!(Registration {
         user_id: u_draft.id,
@@ -53,7 +68,7 @@ async fn direct_accept_validates_rbac_draft_quota_creates_reregistration_and_log
         .await
         .assert_invalid(&["accepted_major_id"]);
 
-    // 2. Verifikator (without selection.finalize) is forbidden (403)
+    // 2. Bendahara (without registrations.verify or selection.finalize) is forbidden (403)
     let u1 = User::factory().create().await?;
     let reg1 = create!(Registration {
         user_id: u1.id,
@@ -61,7 +76,7 @@ async fn direct_accept_validates_rbac_draft_quota_creates_reregistration_and_log
         track_id: track.id,
         registration_number: Some("REG-ACC-001".to_owned()),
         qr_token: "accqr000000000000000000000000001".to_owned(),
-        full_name: "Siswa Resmi Pertama".to_owned(),
+        full_name: "Siswa Diterima Pertama".to_owned(),
         nisn: Some("0055112201".to_owned()),
         status: "verified".to_owned(),
         submitted_at: Some(laravel::now()),
@@ -75,7 +90,7 @@ async fn direct_accept_validates_rbac_draft_quota_creates_reregistration_and_log
     .await?;
 
     app.post(format!("/admin/registrations/{}/accept", reg1.id))
-        .acting_as(&verifikator)
+        .acting_as(&bendahara)
         .json(json!({ "accepted_major_id": major.id }))
         .await
         .assert_forbidden();
@@ -97,7 +112,7 @@ async fn direct_accept_validates_rbac_draft_quota_creates_reregistration_and_log
         .filter(Reregistration::registration_id.eq(reg1.id))
         .first_or_fail()
         .await?;
-    assert_eq!(rereg1.accepted_major_id, major.id);
+    assert_eq!(rereg1.accepted_major_id, Some(major.id));
     assert_eq!(rereg1.status, "pending");
 
     assert!(
@@ -107,7 +122,7 @@ async fn direct_accept_validates_rbac_draft_quota_creates_reregistration_and_log
             .await?
     );
 
-    // 4. Second applicant hits quota guard unless allow_over_quota = true
+    // 4. Second applicant hits strict quota guard unless allow_over_quota = true
     let u2 = User::factory().create().await?;
     let reg2 = create!(Registration {
         user_id: u2.id,
@@ -115,7 +130,7 @@ async fn direct_accept_validates_rbac_draft_quota_creates_reregistration_and_log
         track_id: track.id,
         registration_number: Some("REG-ACC-002".to_owned()),
         qr_token: "accqr000000000000000000000000002".to_owned(),
-        full_name: "Siswa Resmi Kedua".to_owned(),
+        full_name: "Siswa Diterima Kedua".to_owned(),
         nisn: Some("0055112202".to_owned()),
         status: "verified".to_owned(),
         submitted_at: Some(laravel::now()),
@@ -180,7 +195,7 @@ async fn accepted_directory_filters_paginates_exports_xlsx_pdf_and_enforces_majo
         track_id: track.id,
         registration_number: Some("REG-DIR-001".to_owned()),
         qr_token: "dirqr000000000000000000000000001".to_owned(),
-        full_name: "Anisa Resmi M1".to_owned(),
+        full_name: "Anisa Diterima M1".to_owned(),
         nisn: Some("0066112201".to_owned()),
         status: "accepted".to_owned(),
         submitted_at: Some(laravel::now()),
@@ -194,7 +209,7 @@ async fn accepted_directory_filters_paginates_exports_xlsx_pdf_and_enforces_majo
     .await?;
     create!(Reregistration {
         registration_id: r1.id,
-        accepted_major_id: m1.id,
+        accepted_major_id: Some(m1.id),
         status: "pending".to_owned(),
     })
     .await?;
@@ -207,7 +222,7 @@ async fn accepted_directory_filters_paginates_exports_xlsx_pdf_and_enforces_majo
         track_id: track.id,
         registration_number: Some("REG-DIR-002".to_owned()),
         qr_token: "dirqr000000000000000000000000002".to_owned(),
-        full_name: "Bagus Resmi M2".to_owned(),
+        full_name: "Bagus Diterima M2".to_owned(),
         nisn: Some("0066112202".to_owned()),
         status: "reregistered".to_owned(),
         submitted_at: Some(laravel::now()),
@@ -221,7 +236,7 @@ async fn accepted_directory_filters_paginates_exports_xlsx_pdf_and_enforces_majo
     .await?;
     create!(Reregistration {
         registration_id: r2.id,
-        accepted_major_id: m2.id,
+        accepted_major_id: Some(m2.id),
         status: "verified".to_owned(),
     })
     .await?;
@@ -286,8 +301,8 @@ async fn accepted_directory_filters_paginates_exports_xlsx_pdf_and_enforces_majo
         .equals("stats.total_accepted", 1)
         .equals("students.total", 1);
     let scoped_html = scoped_res.text();
-    assert!(scoped_html.contains("Anisa Resmi M1"));
-    assert!(!scoped_html.contains("Bagus Resmi M2"));
+    assert!(scoped_html.contains("Anisa Diterima M1"));
+    assert!(!scoped_html.contains("Bagus Diterima M2"));
 
     // 5. Excel & PDF exports succeed with valid binary signatures & record audit logs
     let xlsx = app.get("/admin/accepted/export.xlsx").acting_as(&super_admin).await;

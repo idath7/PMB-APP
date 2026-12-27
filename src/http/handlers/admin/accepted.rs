@@ -349,11 +349,11 @@ pub async fn index(
         .map(|reg| {
             let rr = rereg_by_reg.get(&reg.id);
             let accepted_major_id = rr
-                .map(|r| r.accepted_major_id)
+                .and_then(|r| r.accepted_major_id)
                 .or_else(|| primary_choice_by_reg.get(&reg.id).copied());
             let (m_code, m_name) = accepted_major_id
                 .and_then(|mid| major_map.get(&mid).cloned())
-                .unwrap_or_else(|| ("—".to_owned(), "—".to_owned()));
+                .unwrap_or_else(|| ("—".to_owned(), "Umum".to_owned()));
             let rr_status = if reg.status == "reregistered" {
                 "verified".to_owned()
             } else {
@@ -546,11 +546,11 @@ async fn compile_accepted_export(
     for reg in &regs {
         let rr = rereg_by_reg.get(&reg.id);
         let accepted_major_id = rr
-            .map(|r| r.accepted_major_id)
+            .and_then(|r| r.accepted_major_id)
             .or_else(|| primary_choice_by_reg.get(&reg.id).copied());
         let (m_code, m_name) = accepted_major_id
             .and_then(|mid| major_map.get(&mid).cloned())
-            .unwrap_or_else(|| ("—".to_owned(), "—".to_owned()));
+            .unwrap_or_else(|| ("—".to_owned(), "Umum".to_owned()));
         let rr_status = rr.map(|r| r.status.as_str()).unwrap_or("pending");
         let is_verified = reg.status == "reregistered" || rr_status == "verified";
         if is_verified {
@@ -637,7 +637,7 @@ pub async fn export_xlsx(
         "accepted.export_xlsx",
         "Report",
         filter.wave_id.map(|id| id.to_string()),
-        format!("Ekspor Excel Murid Resmi Diterima ({})", data.filter_label),
+        format!("Ekspor Excel Murid Diterima ({})", data.filter_label),
         None,
         Some(json!({ "total": data.total_accepted })),
         Some(request.ip().to_string()),
@@ -651,7 +651,7 @@ pub async fn export_xlsx(
         ),
         (
             "content-disposition",
-            "attachment; filename=\"daftar-murid-resmi-diterima.xlsx\"",
+            "attachment; filename=\"daftar-murid-diterima.xlsx\"",
         ),
         ("cache-control", "no-store"),
     ]))
@@ -682,7 +682,7 @@ pub async fn export_pdf(
         "accepted.export_pdf",
         "Report",
         filter.wave_id.map(|id| id.to_string()),
-        format!("Ekspor PDF Murid Resmi Diterima ({})", data.filter_label),
+        format!("Ekspor PDF Murid Diterima ({})", data.filter_label),
         None,
         Some(json!({ "total": data.total_accepted })),
         Some(request.ip().to_string()),
@@ -691,10 +691,7 @@ pub async fn export_pdf(
 
     Ok(bytes.with_headers([
         ("content-type", "application/pdf"),
-        (
-            "content-disposition",
-            "inline; filename=\"daftar-murid-resmi-diterima.pdf\"",
-        ),
+        ("content-disposition", "inline; filename=\"daftar-murid-diterima.pdf\""),
         ("cache-control", "no-store"),
     ]))
 }
@@ -709,6 +706,7 @@ pub async fn accepted_counts_by_major(wave_id: u64) -> laravel::Result<HashMap<u
         FROM registrations r
         JOIN reregistrations rr ON rr.registration_id = r.id
         WHERE r.wave_id = {target_wave}
+          AND rr.accepted_major_id IS NOT NULL
           AND r.status IN ('accepted', 'reregistered')
         GROUP BY rr.accepted_major_id"
     )

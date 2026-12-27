@@ -190,7 +190,7 @@ async function generateOfflineOgCardFile(opts: {
 
     ctx.fillStyle = '#ecfdf5';
     ctx.font = 'bold 18px "Open Sans", "Segoe UI", Arial, sans-serif';
-    ctx.fillText('PORTAL RESMI SPMB', 96, 99);
+    ctx.fillText('PORTAL SPMB', 96, 99);
 
     // Optional School Logo in crisp white rounded frame
     let textStartX = 72;

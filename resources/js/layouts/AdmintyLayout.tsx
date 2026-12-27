@@ -123,6 +123,10 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
     const collapsed = theme.config.sidebarCollapsed;
     const isLightSidebar = theme.config.sidebarTheme === 'light' && theme.resolvedTheme === 'light';
     const isDarkHeader = theme.config.headerTheme === 'dark' && theme.resolvedTheme === 'light';
+    const admissionCfg = school.admission_config;
+    const selectionEnabled = admissionCfg?.selection_module_enabled ?? false;
+    const reregistrationEnabled = admissionCfg?.reregistration_module_enabled ?? true;
+    const majorSelectionEnabled = admissionCfg?.major_selection_enabled ?? true;
 
     const navSections: NavSection[] = [
         {
@@ -145,24 +149,32 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
                     icon: <CalendarRange className="h-4 w-4" strokeWidth={1.75} />,
                     permission: 'academic.manage',
                 },
+                ...(majorSelectionEnabled
+                    ? [
+                          {
+                              label: 'Jurusan / Peminatan',
+                              href: '/admin/majors',
+                              icon: <BookOpen className="h-4 w-4" strokeWidth={1.75} />,
+                              permission: 'majors.manage',
+                          },
+                      ]
+                    : []),
                 {
-                    label: 'Jurusan / Peminatan',
-                    href: '/admin/majors',
-                    icon: <BookOpen className="h-4 w-4" strokeWidth={1.75} />,
-                    permission: 'majors.manage',
-                },
-                {
-                    label: 'Jalur, Syarat & Bobot',
+                    label: selectionEnabled ? 'Jalur, Syarat & Bobot' : 'Jalur & Syarat Berkas',
                     href: '/admin/tracks',
                     icon: <Sliders className="h-4 w-4" strokeWidth={1.75} />,
                     permission: 'tracks.manage',
                 },
-                {
-                    label: 'Matriks Kuota',
-                    href: '/admin/quotas',
-                    icon: <Grid3X3 className="h-4 w-4" strokeWidth={1.75} />,
-                    permission: 'tracks.manage',
-                },
+                ...(selectionEnabled
+                    ? [
+                          {
+                              label: 'Matriks Kuota',
+                              href: '/admin/quotas',
+                              icon: <Grid3X3 className="h-4 w-4" strokeWidth={1.75} />,
+                              permission: 'tracks.manage',
+                          },
+                      ]
+                    : []),
                 {
                     label: 'Kelola Formulir',
                     href: '/admin/form-fields',
@@ -181,29 +193,37 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
                     permission: 'registrations.create',
                 },
                 {
-                    label: 'Verifikasi Pendaftar',
+                    label: 'Data Pendaftar',
                     href: '/admin/registrations',
                     icon: <ClipboardList className="h-4 w-4" strokeWidth={1.75} />,
                     permission: 'registrations.view',
                 },
+                ...(selectionEnabled
+                    ? [
+                          {
+                              label: 'Seleksi & Perangkingan',
+                              href: '/admin/selection',
+                              icon: <GraduationCap className="h-4 w-4" strokeWidth={1.75} />,
+                              permission: 'selection.simulate',
+                          },
+                      ]
+                    : []),
                 {
-                    label: 'Seleksi & Perangkingan',
-                    href: '/admin/selection',
-                    icon: <GraduationCap className="h-4 w-4" strokeWidth={1.75} />,
-                    permission: 'selection.simulate',
-                },
-                {
-                    label: 'Murid Resmi Diterima',
+                    label: 'Murid Diterima',
                     href: '/admin/accepted',
                     icon: <Award className="h-4 w-4" strokeWidth={1.75} />,
                     permission: 'registrations.view',
                 },
-                {
-                    label: 'Daftar Ulang',
-                    href: '/admin/reregistrations',
-                    icon: <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />,
-                    permission: 'reregistrations.manage',
-                },
+                ...(reregistrationEnabled
+                    ? [
+                          {
+                              label: 'Daftar Ulang',
+                              href: '/admin/reregistrations',
+                              icon: <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />,
+                              permission: 'reregistrations.manage',
+                          },
+                      ]
+                    : []),
                 ...(school.payment_module_enabled
                     ? [
                           {

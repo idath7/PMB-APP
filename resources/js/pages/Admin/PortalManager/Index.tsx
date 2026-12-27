@@ -565,7 +565,7 @@ export default function PortalManagerIndex({
         setEditingSlide(null);
         slideForm.clearErrors();
         slideForm.setData({
-            badge: 'SPMB Resmi',
+            badge: 'SPMB',
             title: '',
             subtitle: '',
             cta_primary_label: 'Daftar Sekarang',

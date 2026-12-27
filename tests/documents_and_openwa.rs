@@ -134,7 +134,7 @@ async fn qr_hmac_and_offline_pdf_card_and_skl_work_cleanly(app: Application) -> 
     .await?;
     create!(Reregistration {
         registration_id: reg.id,
-        accepted_major_id: major.id,
+        accepted_major_id: Some(major.id),
         status: "pending".to_owned(),
     })
     .await?;

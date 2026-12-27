@@ -31,6 +31,7 @@ import { NumericInput } from '../../components/ui/NumericInput';
 import { useTheme } from '../../hooks/useTheme';
 import { useDateFormat } from '../../lib/datetime';
 import type {
+    AdmissionWorkflowConfig,
     CustomFieldValues,
     FormConfigData,
     FormFieldItem,
@@ -45,6 +46,7 @@ interface SchoolDetail {
     phone: string | null;
     email: string | null;
     payment_module_enabled: boolean;
+    admission_config?: AdmissionWorkflowConfig;
 }
 
 interface AcademicYearInfo {
@@ -224,15 +226,15 @@ const STATUS_META: Record<string, { label: string; color: string; desc: string }
     verified: {
         label: 'Terverifikasi Lengkap',
         color: '#0ac282',
-        desc: 'Selamat! Berkas Anda dinyatakan valid dan masuk dalam tahap seleksi / perangkingan.',
+        desc: 'Berkas Anda dinyatakan valid dan sedang menunggu penetapan penerimaan oleh panitia.',
     },
     accepted: {
-        label: 'Diterima — Silakan Daftar Ulang',
+        label: 'Diterima',
         color: '#0ac282',
-        desc: 'Selamat, Anda dinyatakan LOLOS seleksi SPMB! Ikuti jadwal daftar ulang sekolah.',
+        desc: 'Selamat, pendaftaran Anda telah dinyatakan diterima! Unduh Surat Keterangan Diterima di bawah ini.',
     },
     reregistered: {
-        label: 'Daftar Ulang Selesai',
+        label: 'Diterima & Daftar Ulang Selesai',
         color: '#0ac282',
         desc: 'Proses pendaftaran dan daftar ulang Anda telah tuntas.',
     },
@@ -338,9 +340,15 @@ export default function Portal({
         });
     }, [currentTrack, uploadedByReq]);
 
+    const admissionCfg = schoolDetail.admission_config ?? school.admission_config;
+    const reregistrationEnabled = admissionCfg?.reregistration_module_enabled ?? true;
+    const majorSelectionEnabled = (admissionCfg?.major_selection_enabled ?? true) && majors.length > 0;
+    const nisnVisible = isFieldVisible('nisn');
+    const nisnRequired = isFieldRequired('nisn');
+
     const profileComplete = Boolean(
         registration &&
-        registration.nisn?.trim() &&
+        (!nisnRequired || registration.nisn?.trim()) &&
         registration.phone_wa?.trim() &&
         registration.previous_school_name?.trim() &&
         registration.birth_place?.trim() &&
@@ -352,13 +360,21 @@ export default function Portal({
         if (registration.status === 'pending_payment' && requiresPayment) return 5;
         if (registration.status === 'revision_required') return 3;
         if (registration.status === 'draft') {
-            if (majorChoices.length === 0) return 1;
+            if (majorSelectionEnabled && majors.length > 1 && majorChoices.length === 0) return 1;
             if (!profileComplete) return 2;
             if (!requiredDocsComplete) return 3;
             return 4;
         }
         return 4;
-    }, [registration, requiresPayment, majorChoices.length, profileComplete, requiredDocsComplete]);
+    }, [
+        registration,
+        requiresPayment,
+        majorSelectionEnabled,
+        majors.length,
+        majorChoices.length,
+        profileComplete,
+        requiredDocsComplete,
+    ]);
 
     const [activeStep, setActiveStep] = useState<number>(initialStep);
     const [uploadingReqId, setUploadingReqId] = useState<number | null>(null);
@@ -366,7 +382,7 @@ export default function Portal({
 
     const steps = useMemo(() => {
         const base = [
-            { id: 1, title: 'Gelombang & Jurusan', icon: GraduationCap },
+            { id: 1, title: majorSelectionEnabled ? 'Gelombang & Jurusan' : 'Gelombang & Jalur', icon: GraduationCap },
             { id: 2, title: 'Biodata & Wali', icon: UserIcon },
             { id: 3, title: 'Unggah Berkas', icon: FileCheck2 },
             { id: 4, title: 'Review & Kirim', icon: Send },
@@ -375,18 +391,19 @@ export default function Portal({
             base.push({ id: 5, title: 'Pembayaran', icon: CreditCard });
         }
         return base;
-    }, [requiresPayment]);
+    }, [requiresPayment, majorSelectionEnabled]);
 
     // Step 1 Form
     const startForm = useForm({
         wave_id: registration?.wave_id ?? openWaves[0]?.id ?? 0,
         track_id: registration?.track_id ?? tracks[0]?.id ?? 0,
-        major_ids:
-            majorChoices.length > 0
-                ? majorChoices.map((c) => c.major_id)
-                : majors[0]
-                  ? [majors[0].id]
-                  : ([] as number[]),
+        major_ids: !majorSelectionEnabled
+            ? ([] as number[])
+            : majorChoices.length > 0
+              ? majorChoices.map((c) => c.major_id)
+              : majors[0]
+                ? [majors[0].id]
+                : ([] as number[]),
     });
 
     const selectedTrackForStep1 = useMemo(
@@ -724,7 +741,7 @@ export default function Portal({
                     )}
                 </section>
 
-                {/* Pengumuman Kelulusan & Konfirmasi Daftar Ulang */}
+                {/* Status Diterima & Konfirmasi Daftar Ulang */}
                 {registration && (registration.status === 'accepted' || registration.status === 'reregistered') && (
                     <section
                         className="rounded-[5px] border border-[#0ac282]/50 bg-[var(--surface-card)] p-5"
@@ -733,28 +750,31 @@ export default function Portal({
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <div>
                                 <div className="text-[12px] font-bold tracking-wider text-[#0ac282] uppercase">
-                                    Selamat! Anda Dinyatakan LOLOS Seleksi SPMB
+                                    Selamat! Pendaftaran Anda Diterima
                                 </div>
                                 <h2 className="mt-1 mb-1 text-[18px] font-bold text-[var(--text-heading)]">
-                                    Diterima di Jurusan:{' '}
                                     {acceptedMajor
-                                        ? `${acceptedMajor.name} (${acceptedMajor.code})`
-                                        : 'Sesuai SK Panitia'}
+                                        ? `Diterima di Jurusan: ${acceptedMajor.name} (${acceptedMajor.code})`
+                                        : `Diterima di ${schoolDetail.school_name}`}
                                 </h2>
                                 <p className="m-0 text-[13px] text-[var(--text-muted)]">
-                                    {registration.status === 'reregistered'
-                                        ? 'Daftar ulang Anda telah diverifikasi resmi oleh panitia sekolah.'
-                                        : reregistration?.status === 'confirmed'
-                                          ? 'Konfirmasi daftar ulang Anda sudah terkirim dan menunggu pengesahan panitia.'
-                                          : 'Konfirmasikan kesediaan daftar ulang Anda agar kursi jurusan tetap terjaga.'}
+                                    {!reregistrationEnabled
+                                        ? 'Pendaftaran Anda telah dinyatakan diterima. Silakan unduh Surat Keterangan Diterima di samping.'
+                                        : registration.status === 'reregistered'
+                                          ? 'Daftar ulang Anda telah diverifikasi oleh panitia sekolah.'
+                                          : reregistration?.status === 'confirmed'
+                                            ? 'Konfirmasi daftar ulang Anda sudah terkirim dan menunggu pengesahan panitia.'
+                                            : 'Konfirmasikan kesediaan daftar ulang Anda agar kursi pendaftaran tetap terjaga.'}
                                 </p>
                             </div>
                             <span className="rounded-[4px] bg-[#0ac282] px-3 py-1 text-[12px] font-bold text-white uppercase">
-                                {registration.status === 'reregistered'
-                                    ? 'Daftar Ulang Sah'
-                                    : reregistration?.status === 'confirmed'
-                                      ? 'Menunggu Verifikasi Panitia'
-                                      : 'Siap Daftar Ulang'}
+                                {!reregistrationEnabled
+                                    ? 'Diterima'
+                                    : registration.status === 'reregistered'
+                                      ? 'Daftar Ulang Sah'
+                                      : reregistration?.status === 'confirmed'
+                                        ? 'Menunggu Verifikasi Panitia'
+                                        : 'Siap Daftar Ulang'}
                             </span>
                             <a
                                 href={`/portal/registrations/${registration.id}/skl.pdf`}
@@ -763,35 +783,37 @@ export default function Portal({
                                 className="inline-flex items-center gap-1.5 rounded-[2px] bg-[#404E67] px-3.5 py-1.5 text-[12px] font-semibold text-white hover:opacity-90"
                             >
                                 <Download className="h-3.5 w-3.5" />
-                                <span>Unduh Surat Lulus (PDF)</span>
+                                <span>Unduh Surat Diterima (PDF)</span>
                             </a>
                         </div>
 
-                        {registration.status === 'accepted' && reregistration?.status !== 'confirmed' && (
-                            <form
-                                onSubmit={submitReregistration}
-                                noValidate
-                                className="mt-4 flex flex-col gap-3 border-t border-[var(--border-default)] pt-4 sm:flex-row"
-                            >
-                                <input
-                                    type="text"
-                                    value={reregForm.data.applicant_note}
-                                    onChange={(e) => reregForm.setData('applicant_note', e.target.value)}
-                                    placeholder="Catatan kehadiran daftar ulang (opsional, mis. ukuran seragam / jadwal hadir)..."
-                                    className="flex-1 rounded-[2px] border border-[var(--border-input)] bg-[var(--surface-input)] px-3 py-2 text-[13px] outline-none focus:border-[#0ac282]"
-                                />
-                                <button
-                                    type="submit"
-                                    disabled={reregForm.processing}
-                                    className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[2px] bg-[#0ac282] px-5 py-2 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-60"
+                        {reregistrationEnabled &&
+                            registration.status === 'accepted' &&
+                            reregistration?.status !== 'confirmed' && (
+                                <form
+                                    onSubmit={submitReregistration}
+                                    noValidate
+                                    className="mt-4 flex flex-col gap-3 border-t border-[var(--border-default)] pt-4 sm:flex-row"
                                 >
-                                    <CheckCircle2 className="h-4 w-4" />
-                                    <span>
-                                        {reregForm.processing ? 'Mengirim...' : 'Konfirmasi Daftar Ulang Sekarang'}
-                                    </span>
-                                </button>
-                            </form>
-                        )}
+                                    <input
+                                        type="text"
+                                        value={reregForm.data.applicant_note}
+                                        onChange={(e) => reregForm.setData('applicant_note', e.target.value)}
+                                        placeholder="Catatan kehadiran daftar ulang (opsional, mis. ukuran seragam / jadwal hadir)..."
+                                        className="flex-1 rounded-[2px] border border-[var(--border-input)] bg-[var(--surface-input)] px-3 py-2 text-[13px] outline-none focus:border-[#0ac282]"
+                                    />
+                                    <button
+                                        type="submit"
+                                        disabled={reregForm.processing}
+                                        className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[2px] bg-[#0ac282] px-5 py-2 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-60"
+                                    >
+                                        <CheckCircle2 className="h-4 w-4" />
+                                        <span>
+                                            {reregForm.processing ? 'Mengirim...' : 'Konfirmasi Daftar Ulang Sekarang'}
+                                        </span>
+                                    </button>
+                                </form>
+                            )}
                     </section>
                 )}
 
@@ -1039,62 +1061,64 @@ export default function Portal({
                                     </div>
                                 )}
 
-                                <div>
-                                    <div className="mb-2 flex items-center justify-between">
-                                        <span className="text-[13px] font-semibold text-[var(--text-heading)]">
-                                            Pilih Jurusan / Peminatan (Maksimal{' '}
-                                            {selectedTrackForStep1?.max_major_choices ?? 1} Pilihan)
-                                        </span>
-                                        <span className="text-[12px] text-[var(--text-muted)]">
-                                            Terpilih: {startForm.data.major_ids.length}
-                                        </span>
-                                    </div>
+                                {majorSelectionEnabled && (
+                                    <div>
+                                        <div className="mb-2 flex items-center justify-between">
+                                            <span className="text-[13px] font-semibold text-[var(--text-heading)]">
+                                                Pilih Jurusan / Peminatan (Maksimal{' '}
+                                                {selectedTrackForStep1?.max_major_choices ?? 1} Pilihan)
+                                            </span>
+                                            <span className="text-[12px] text-[var(--text-muted)]">
+                                                Terpilih: {startForm.data.major_ids.length}
+                                            </span>
+                                        </div>
 
-                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                        {majors.map((major) => {
-                                            const priorityIdx = startForm.data.major_ids.indexOf(major.id);
-                                            const selected = priorityIdx !== -1;
-                                            return (
-                                                <button
-                                                    key={major.id}
-                                                    type="button"
-                                                    disabled={!canEditStep1}
-                                                    onClick={() => toggleMajorChoice(major.id)}
-                                                    className={`flex cursor-pointer items-center justify-between rounded-[4px] border p-3.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-70 ${
-                                                        selected
-                                                            ? 'border-[#01a9ac] bg-[#01a9ac]/10'
-                                                            : 'border-[var(--border-default)] hover:border-[#01a9ac]/60'
-                                                    }`}
-                                                >
-                                                    <div>
-                                                        <div className="flex items-center gap-2">
-                                                            <span className="rounded-[4px] bg-[#404E67] px-2 py-0.5 text-[11px] font-bold text-white">
-                                                                {major.code}
-                                                            </span>
-                                                            <span className="text-[13px] font-semibold text-[var(--text-heading)]">
-                                                                {major.name}
-                                                            </span>
+                                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                            {majors.map((major) => {
+                                                const priorityIdx = startForm.data.major_ids.indexOf(major.id);
+                                                const selected = priorityIdx !== -1;
+                                                return (
+                                                    <button
+                                                        key={major.id}
+                                                        type="button"
+                                                        disabled={!canEditStep1}
+                                                        onClick={() => toggleMajorChoice(major.id)}
+                                                        className={`flex cursor-pointer items-center justify-between rounded-[4px] border p-3.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-70 ${
+                                                            selected
+                                                                ? 'border-[#01a9ac] bg-[#01a9ac]/10'
+                                                                : 'border-[var(--border-default)] hover:border-[#01a9ac]/60'
+                                                        }`}
+                                                    >
+                                                        <div>
+                                                            <div className="flex items-center gap-2">
+                                                                <span className="rounded-[4px] bg-[#404E67] px-2 py-0.5 text-[11px] font-bold text-white">
+                                                                    {major.code}
+                                                                </span>
+                                                                <span className="text-[13px] font-semibold text-[var(--text-heading)]">
+                                                                    {major.name}
+                                                                </span>
+                                                            </div>
+                                                            <div className="mt-1 text-[11px] text-[var(--text-muted)]">
+                                                                Daya tampung: {major.total_quota} kursi
+                                                            </div>
                                                         </div>
-                                                        <div className="mt-1 text-[11px] text-[var(--text-muted)]">
-                                                            Daya tampung: {major.total_quota} kursi
-                                                        </div>
-                                                    </div>
 
-                                                    {selected && (
-                                                        <span className="shrink-0 rounded-full bg-[#01a9ac] px-2.5 py-0.5 text-[11px] font-bold text-white">
-                                                            Pilihan {priorityIdx + 1}
-                                                        </span>
-                                                    )}
-                                                </button>
-                                            );
-                                        })}
+                                                        {selected && (
+                                                            <span className="shrink-0 rounded-full bg-[#01a9ac] px-2.5 py-0.5 text-[11px] font-bold text-white">
+                                                                Pilihan {priorityIdx + 1}
+                                                            </span>
+                                                        )}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                        {startForm.errors.major_ids && (
+                                            <p className="mt-1.5 mb-0 text-[12px] text-[#fe5d70]">
+                                                {startForm.errors.major_ids}
+                                            </p>
+                                        )}
                                     </div>
-                                    {startForm.errors.major_ids && (
-                                        <p className="mt-1.5 mb-0 text-[12px] text-[#fe5d70]">
-                                            {startForm.errors.major_ids}
-                                        </p>
-                                    )}
-                                </div>
+                                )}
 
                                 <div className="flex justify-end gap-3 border-t border-[var(--border-default)] pt-4">
                                     {canEditStep1 ? (
@@ -1203,26 +1227,28 @@ export default function Portal({
                                     )}
                                 </div>
 
-                                <div>
-                                    <label className="mb-1 block text-[12px] font-semibold text-[var(--text-heading)]">
-                                        {fieldLabel('nisn', 'NISN')} *
-                                    </label>
-                                    <NumericInput
-                                        required
-                                        disabled={!canEditProfile}
-                                        exactLength={10}
-                                        showCounter
-                                        value={profileForm.data.nisn}
-                                        onChange={(digits) => profileForm.setData('nisn', digits)}
-                                        placeholder={fieldPlaceholder('nisn', '10 digit angka NISN')}
-                                        className="w-full rounded-[2px] border border-[var(--border-input)] bg-[var(--surface-input)] px-3 py-2 text-[13px] outline-none focus:border-[#01a9ac] disabled:opacity-60"
-                                    />
-                                    {profileForm.errors.nisn && (
-                                        <p className="mt-1 mb-0 text-[11px] text-[#fe5d70]">
-                                            {profileForm.errors.nisn}
-                                        </p>
-                                    )}
-                                </div>
+                                {nisnVisible && (
+                                    <div>
+                                        <label className="mb-1 block text-[12px] font-semibold text-[var(--text-heading)]">
+                                            {fieldLabel('nisn', 'NISN')} {nisnRequired ? '*' : '(Opsional)'}
+                                        </label>
+                                        <NumericInput
+                                            required={nisnRequired}
+                                            disabled={!canEditProfile}
+                                            exactLength={10}
+                                            showCounter
+                                            value={profileForm.data.nisn}
+                                            onChange={(digits) => profileForm.setData('nisn', digits)}
+                                            placeholder={fieldPlaceholder('nisn', '10 digit angka NISN')}
+                                            className="w-full rounded-[2px] border border-[var(--border-input)] bg-[var(--surface-input)] px-3 py-2 text-[13px] outline-none focus:border-[#01a9ac] disabled:opacity-60"
+                                        />
+                                        {profileForm.errors.nisn && (
+                                            <p className="mt-1 mb-0 text-[11px] text-[#fe5d70]">
+                                                {profileForm.errors.nisn}
+                                            </p>
+                                        )}
+                                    </div>
+                                )}
 
                                 {isFieldVisible('nik') && (
                                     <div>
@@ -1869,12 +1895,16 @@ export default function Portal({
                         <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
                             <div className="flex items-center gap-2.5 rounded-[4px] border border-[var(--border-default)] p-3.5">
                                 <CheckCircle2
-                                    className={`h-5 w-5 shrink-0 ${majorChoices.length > 0 ? 'text-[#0ac282]' : 'text-[#919aa3]'}`}
+                                    className={`h-5 w-5 shrink-0 ${!majorSelectionEnabled || majorChoices.length > 0 ? 'text-[#0ac282]' : 'text-[#919aa3]'}`}
                                 />
                                 <div>
-                                    <div className="text-[13px] font-semibold">Pilihan Jurusan</div>
+                                    <div className="text-[13px] font-semibold">
+                                        {majorSelectionEnabled ? 'Pilihan Jurusan' : 'Gelombang & Jalur'}
+                                    </div>
                                     <div className="text-[11px] text-[var(--text-muted)]">
-                                        {majorChoices.length} jurusan terpilih
+                                        {majorSelectionEnabled
+                                            ? `${majorChoices.length} jurusan terpilih`
+                                            : 'Siap kirim'}
                                     </div>
                                 </div>
                             </div>
@@ -1885,7 +1915,11 @@ export default function Portal({
                                 <div>
                                     <div className="text-[13px] font-semibold">Biodata Siswa</div>
                                     <div className="text-[11px] text-[var(--text-muted)]">
-                                        {profileComplete ? 'Sudah lengkap' : 'Belum lengkap (NISN/Asal Sekolah)'}
+                                        {profileComplete
+                                            ? 'Sudah lengkap'
+                                            : nisnRequired
+                                              ? 'Belum lengkap (NISN/Asal Sekolah)'
+                                              : 'Belum lengkap (Biodata/Asal Sekolah)'}
                                     </div>
                                 </div>
                             </div>

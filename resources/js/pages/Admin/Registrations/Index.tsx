@@ -1,6 +1,7 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     Award,
+    CheckCircle2,
     ClipboardList,
     Download,
     Eye,
@@ -14,16 +15,18 @@ import {
     Users,
     X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { FormEvent, KeyboardEvent } from 'react';
 import { AdmintyCard } from '../../../components/adminty/AdmintyCard';
 import { PageHeader } from '../../../components/adminty/PageHeader';
+import { AppModal } from '../../../components/ui/AppModal';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { CustomSelect } from '../../../components/ui/CustomSelect';
 import { DataPagination } from '../../../components/ui/DataPagination';
+import { ToggleRow } from '../../../components/ui/ToggleSwitch';
 import { usePermission } from '../../../hooks/usePermission';
 import { useDateFormat } from '../../../lib/datetime';
-import type { PaginatedData } from '../../../types/spmb';
+import type { PaginatedData, SharedProps } from '../../../types/spmb';
 
 interface RegistrationListRow {
     id: number;
@@ -52,10 +55,17 @@ interface SimpleOption {
     name: string;
 }
 
+interface MajorOption {
+    id: number;
+    code: string;
+    name: string;
+}
+
 interface RegistrationsIndexProps {
     registrations: PaginatedData<RegistrationListRow>;
     waves: SimpleOption[];
     tracks: SimpleOption[];
+    majors?: MajorOption[];
     scopedMajorIds: number[] | null;
     filters: {
         wave_id: number | null;
@@ -73,8 +83,8 @@ const STATUS_BADGE: Record<string, { label: string; bg: string }> = {
     under_review: { label: 'Diperiksa', bg: '#2dcee3' },
     revision_required: { label: 'Perlu Revisi', bg: '#fe5d70' },
     verified: { label: 'Terverifikasi', bg: '#01a9ac' },
-    accepted: { label: 'Resmi Diterima', bg: '#0ac282' },
-    reregistered: { label: 'Resmi Diterima (Sah DU)', bg: '#07885b' },
+    accepted: { label: 'Diterima', bg: '#0ac282' },
+    reregistered: { label: 'Diterima (Sah DU)', bg: '#07885b' },
     rejected: { label: 'Ditolak', bg: '#fe5d70' },
 };
 
@@ -82,12 +92,85 @@ export default function RegistrationsIndex({
     registrations,
     waves,
     tracks,
+    majors = [],
     scopedMajorIds,
     filters,
 }: RegistrationsIndexProps) {
+    const page = usePage<SharedProps>();
+    const admissionCfg = page.props.school.admission_config;
+    const selectionEnabled = admissionCfg?.selection_module_enabled ?? false;
+    const reregistrationEnabled = admissionCfg?.reregistration_module_enabled ?? true;
+    const majorSelectionEnabled = admissionCfg?.major_selection_enabled ?? true;
+    const strictQuotaEnforcement = admissionCfg?.strict_quota_enforcement ?? false;
+    const allowAcceptFromDraft = admissionCfg?.allow_accept_from_draft ?? true;
+
     const { can } = usePermission();
+    const canAccept = can('registrations.verify') || can('selection.finalize');
     const confirm = useConfirm();
     const { formatDateTime } = useDateFormat();
+
+    const [selectedIds, setSelectedIds] = useState<number[]>([]);
+    const [bulkAcceptOpen, setBulkAcceptOpen] = useState(false);
+
+    const bulkAcceptForm = useForm({
+        registration_ids: [] as number[],
+        accepted_major_id: '',
+        admin_note: '',
+        allow_over_quota: false,
+    });
+
+    async function handleQuickAccept(row: RegistrationListRow) {
+        const majorInfo = row.major_choices[0] ? ` (Jurusan: ${row.major_choices[0]})` : '';
+        const ok = await confirm({
+            title: 'Tetapkan Pendaftar Diterima',
+            message: `Tetapkan "${row.full_name}" langsung berstatus Diterima${majorInfo}?`,
+            confirmLabel: 'Ya, Terima Pendaftar',
+            variant: 'primary',
+        });
+        if (!ok) return;
+        router.post(
+            `/admin/registrations/${row.id}/accept`,
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: () => setSelectedIds((prev) => prev.filter((id) => id !== row.id)),
+            },
+        );
+    }
+
+    function openBulkAcceptModal() {
+        if (selectedIds.length === 0) return;
+        bulkAcceptForm.setData({
+            registration_ids: selectedIds,
+            accepted_major_id: '',
+            admin_note: '',
+            allow_over_quota: false,
+        });
+        bulkAcceptForm.clearErrors();
+        setBulkAcceptOpen(true);
+    }
+
+    function submitBulkAccept(e: FormEvent) {
+        e.preventDefault();
+        router.post(
+            '/admin/registrations/bulk-accept',
+            {
+                registration_ids: selectedIds,
+                accepted_major_id: bulkAcceptForm.data.accepted_major_id
+                    ? Number(bulkAcceptForm.data.accepted_major_id)
+                    : null,
+                admin_note: bulkAcceptForm.data.admin_note || null,
+                allow_over_quota: bulkAcceptForm.data.allow_over_quota,
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setBulkAcceptOpen(false);
+                    setSelectedIds([]);
+                },
+            },
+        );
+    }
 
     async function handleDeleteDraft(row: RegistrationListRow) {
         const ok = await confirm({
@@ -109,6 +192,34 @@ export default function RegistrationsIndex({
 
     const isFirstSearchMount = useRef(true);
     const rows = registrations.data;
+
+    const selectableRowIds = useMemo(
+        () =>
+            rows
+                .filter(
+                    (r) =>
+                        r.status !== 'accepted' &&
+                        r.status !== 'reregistered' &&
+                        (r.status !== 'draft' || allowAcceptFromDraft),
+                )
+                .map((r) => r.id),
+        [rows, allowAcceptFromDraft],
+    );
+
+    const allSelectableChecked =
+        selectableRowIds.length > 0 && selectableRowIds.every((id) => selectedIds.includes(id));
+
+    function toggleSelectAll() {
+        if (allSelectableChecked) {
+            setSelectedIds((prev) => prev.filter((id) => !selectableRowIds.includes(id)));
+        } else {
+            setSelectedIds((prev) => Array.from(new Set([...prev, ...selectableRowIds])));
+        }
+    }
+
+    function toggleSelectRow(id: number) {
+        setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+    }
 
     useEffect(() => {
         setWaveId(filters.wave_id ? String(filters.wave_id) : '');
@@ -188,13 +299,17 @@ export default function RegistrationsIndex({
 
     return (
         <>
-            <Head title="Verifikasi Pendaftar" />
+            <Head title="Data Pendaftar" />
             <PageHeader
-                title="Antrean Verifikasi & Penilaian Pendaftar"
-                description="Periksa berkas unggahan, berikan catatan revisi, verifikasi kelengkapan, dan input nilai seleksi calon murid."
+                title={selectionEnabled ? 'Data Pendaftar, Verifikasi & Penilaian' : 'Data Pendaftar & Penerimaan'}
+                description={
+                    selectionEnabled
+                        ? 'Periksa berkas, verifikasi kelengkapan, input nilai seleksi, atau tetapkan calon murid diterima.'
+                        : 'Pantau seluruh pendaftar, periksa data/berkas, dan tetapkan calon murid diterima secara satuan atau massal.'
+                }
                 icon={<ClipboardList className="h-6 w-6" />}
                 iconBgClass="bg-[#fe9365]"
-                breadcrumbs={[{ label: 'Operasional SPMB' }, { label: 'Verifikasi Pendaftar' }]}
+                breadcrumbs={[{ label: 'Operasional SPMB' }, { label: 'Data Pendaftar' }]}
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <Link
@@ -202,7 +317,7 @@ export default function RegistrationsIndex({
                             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[2px] border border-[#0ac282]/40 bg-[#0ac282]/10 px-3 py-2 text-[12.5px] font-semibold text-[#0ac282] transition-colors hover:bg-[#0ac282] hover:text-white"
                         >
                             <Award className="h-4 w-4" />
-                            <span>Murid Resmi Diterima</span>
+                            <span>Murid Diterima</span>
                         </Link>
                         <a
                             href="/admin/registrations/blank-form-print"
@@ -245,7 +360,7 @@ export default function RegistrationsIndex({
 
             <AdmintyCard
                 title={`Daftar Calon Murid (${registrations.total.toLocaleString('id-ID')})`}
-                subtitle="Filter berjalan otomatis saat kriteria diubah · Klik Periksa & Nilai untuk melihat detail lengkap"
+                subtitle="Filter berjalan otomatis · Gunakan tombol Terima untuk penetapan cepat atau ceklis beberapa baris untuk Terima Massal"
                 topBorder="primary"
                 noPadding
             >
@@ -322,10 +437,17 @@ export default function RegistrationsIndex({
                                 }}
                                 options={[
                                     { value: 'all', label: 'Semua Status' },
-                                    { value: 'accepted_all', label: 'Resmi Diterima (Semua)' },
-                                    { value: 'accepted', label: 'Resmi Diterima (Belum Daftar Ulang)' },
-                                    { value: 'reregistered', label: 'Resmi Diterima & Daftar Ulang Sah' },
-                                    { value: 'verified', label: 'Terverifikasi (Siap Seleksi)' },
+                                    { value: 'accepted_all', label: 'Diterima (Semua)' },
+                                    ...(reregistrationEnabled
+                                        ? [
+                                              { value: 'accepted', label: 'Diterima (Belum Daftar Ulang)' },
+                                              { value: 'reregistered', label: 'Diterima & Daftar Ulang Sah' },
+                                          ]
+                                        : []),
+                                    {
+                                        value: 'verified',
+                                        label: selectionEnabled ? 'Terverifikasi (Siap Seleksi)' : 'Terverifikasi',
+                                    },
                                     { value: 'submitted', label: 'Terkirim (Antre)' },
                                     { value: 'under_review', label: 'Sedang Diperiksa' },
                                     { value: 'revision_required', label: 'Perlu Revisi' },
@@ -353,6 +475,32 @@ export default function RegistrationsIndex({
                     </div>
                 </div>
 
+                {canAccept && selectedIds.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#0ac282]/30 bg-[#0ac282]/10 px-4 py-2.5 sm:px-5">
+                        <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[var(--text-heading)]">
+                            <CheckCircle2 className="h-4 w-4 text-[#0ac282]" />
+                            <span>{selectedIds.length} pendaftar dipilih</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={openBulkAcceptModal}
+                                className="inline-flex cursor-pointer items-center gap-1.5 rounded-[2px] bg-[#0ac282] px-3.5 py-1.5 text-[12px] font-semibold text-white hover:opacity-90"
+                            >
+                                <Award className="h-3.5 w-3.5" />
+                                <span>Terima Terpilih ({selectedIds.length})</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedIds([])}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-[2px] border border-[var(--border-default)] bg-[var(--surface-card)] px-2.5 py-1.5 text-[12px] font-semibold text-[var(--text-muted)] hover:text-[#fe5d70]"
+                            >
+                                <span>Batal Pilih</span>
+                            </button>
+                        </div>
+                    </div>
+                )}
+
                 {rows.length === 0 ? (
                     <div className="flex flex-col items-center justify-center px-6 py-12 text-center text-[var(--text-muted)]">
                         <Search className="mb-2 h-8 w-8 opacity-40" />
@@ -363,24 +511,69 @@ export default function RegistrationsIndex({
                     </div>
                 ) : (
                     <div className={`overflow-x-auto transition-opacity duration-150 ${loading ? 'opacity-65' : ''}`}>
-                        <table className="w-full min-w-[820px] border-collapse text-left text-[13px]">
+                        <table className="w-full min-w-[780px] border-collapse text-left text-[13px]">
                             <thead>
                                 <tr className="border-b border-[var(--border-table)] bg-[var(--surface-canvas)] text-[var(--text-heading)]">
-                                    <th className="py-3 pr-3 pl-5 font-semibold">No. Pendaftaran / Siswa</th>
+                                    {canAccept && (
+                                        <th className="w-10 py-3 pr-1 pl-4 text-center">
+                                            <input
+                                                type="checkbox"
+                                                checked={allSelectableChecked}
+                                                disabled={selectableRowIds.length === 0}
+                                                onChange={toggleSelectAll}
+                                                aria-label="Pilih semua pendaftar yang bisa diterima di halaman ini"
+                                                className="h-4 w-4 cursor-pointer accent-[#0ac282]"
+                                            />
+                                        </th>
+                                    )}
+                                    <th className={`py-3 pr-3 font-semibold ${canAccept ? 'pl-2' : 'pl-5'}`}>
+                                        No. Pendaftaran / Siswa
+                                    </th>
                                     <th className="px-3 py-3 font-semibold">Gelombang & Jalur</th>
-                                    <th className="px-3 py-3 font-semibold">Pilihan Jurusan</th>
+                                    {majorSelectionEnabled && (
+                                        <th className="px-3 py-3 font-semibold">Pilihan Jurusan</th>
+                                    )}
                                     <th className="px-3 py-3 text-center font-semibold">Berkas</th>
-                                    <th className="px-3 py-3 text-center font-semibold">Skor Akhir</th>
+                                    {selectionEnabled && (
+                                        <th className="px-3 py-3 text-center font-semibold">Skor Akhir</th>
+                                    )}
                                     <th className="px-3 py-3 font-semibold">Status</th>
                                     <th className="py-3 pr-5 pl-3 text-right font-semibold">Aksi</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-[var(--border-default)]">
                                 {rows.map((row) => {
-                                    const badge = STATUS_BADGE[row.status] ?? { label: row.status, bg: '#404E67' };
+                                    const badge =
+                                        row.status === 'reregistered' && !reregistrationEnabled
+                                            ? { label: 'Diterima', bg: '#0ac282' }
+                                            : (STATUS_BADGE[row.status] ?? { label: row.status, bg: '#404E67' });
+                                    const isAcceptedRow = row.status === 'accepted' || row.status === 'reregistered';
+                                    const rowCanAccept =
+                                        canAccept && !isAcceptedRow && (row.status !== 'draft' || allowAcceptFromDraft);
+                                    const isChecked = selectedIds.includes(row.id);
                                     return (
-                                        <tr key={row.id} className="hover:bg-black/[0.02] dark:hover:bg-white/[0.02]">
-                                            <td className="py-3.5 pr-3 pl-5">
+                                        <tr
+                                            key={row.id}
+                                            className={`hover:bg-black/[0.02] dark:hover:bg-white/[0.02] ${
+                                                isChecked ? 'bg-[#0ac282]/5' : ''
+                                            }`}
+                                        >
+                                            {canAccept && (
+                                                <td className="py-3.5 pr-1 pl-4 text-center">
+                                                    {rowCanAccept ? (
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={isChecked}
+                                                            onChange={() => toggleSelectRow(row.id)}
+                                                            aria-label={`Pilih ${row.full_name}`}
+                                                            className="h-4 w-4 cursor-pointer accent-[#0ac282]"
+                                                        />
+                                                    ) : (
+                                                        <span className="text-[11px] text-[var(--text-muted)]">—</span>
+                                                    )}
+                                                </td>
+                                            )}
+                                            <td className={`py-3.5 pr-3 ${canAccept ? 'pl-2' : 'pl-5'}`}>
                                                 <div className="flex flex-wrap items-center gap-1.5">
                                                     <span className="font-mono text-[12px] font-bold text-[#01a9ac]">
                                                         {row.registration_number || `#${row.id}`}
@@ -418,21 +611,27 @@ export default function RegistrationsIndex({
                                                     {row.wave_name}
                                                 </div>
                                             </td>
-                                            <td className="px-3 py-3.5">
-                                                <div className="space-y-0.5 text-[12px]">
-                                                    {row.major_choices.map((m) => (
-                                                        <div key={m}>{m}</div>
-                                                    ))}
-                                                </div>
-                                            </td>
+                                            {majorSelectionEnabled && (
+                                                <td className="px-3 py-3.5">
+                                                    <div className="space-y-0.5 text-[12px]">
+                                                        {row.major_choices.length > 0 ? (
+                                                            row.major_choices.map((m) => <div key={m}>{m}</div>)
+                                                        ) : (
+                                                            <span className="text-[var(--text-muted)]">—</span>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                            )}
                                             <td className="px-3 py-3.5 text-center">
                                                 <span className="rounded-[10px] bg-[#01a9ac]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#01a9ac]">
                                                     {row.approved_doc_count}/{row.uploaded_doc_count} disetujui
                                                 </span>
                                             </td>
-                                            <td className="px-3 py-3.5 text-center font-mono font-bold">
-                                                {row.final_score ? Number(row.final_score).toFixed(2) : '—'}
-                                            </td>
+                                            {selectionEnabled && (
+                                                <td className="px-3 py-3.5 text-center font-mono font-bold">
+                                                    {row.final_score ? Number(row.final_score).toFixed(2) : '—'}
+                                                </td>
+                                            )}
                                             <td className="px-3 py-3.5">
                                                 <span
                                                     className="inline-block rounded-[4px] px-2.5 py-0.5 text-[11px] font-semibold text-white"
@@ -443,12 +642,23 @@ export default function RegistrationsIndex({
                                             </td>
                                             <td className="py-3.5 pr-5 pl-3 text-right">
                                                 <div className="inline-flex items-center justify-end gap-1.5">
+                                                    {rowCanAccept && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => void handleQuickAccept(row)}
+                                                            title="Tetapkan langsung diterima"
+                                                            className="inline-flex cursor-pointer items-center gap-1 rounded-[2px] bg-[#0ac282] px-2.5 py-1.5 text-[12px] font-semibold text-white transition-opacity hover:opacity-90"
+                                                        >
+                                                            <CheckCircle2 className="h-3.5 w-3.5" />
+                                                            <span>Terima</span>
+                                                        </button>
+                                                    )}
                                                     <Link
                                                         href={`/admin/registrations/${row.id}`}
                                                         className="inline-flex items-center gap-1.5 rounded-[2px] bg-[#01a9ac] px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-[#018e91]"
                                                     >
                                                         <Eye className="h-3.5 w-3.5" />
-                                                        <span>Periksa & Nilai</span>
+                                                        <span>{selectionEnabled ? 'Periksa & Nilai' : 'Detail'}</span>
                                                     </Link>
                                                     {row.status === 'draft' && can('registrations.verify') && (
                                                         <button
@@ -489,6 +699,81 @@ export default function RegistrationsIndex({
                     }}
                 />
             </AdmintyCard>
+
+            <AppModal
+                open={bulkAcceptOpen}
+                onClose={() => setBulkAcceptOpen(false)}
+                title={`Terima ${selectedIds.length} Pendaftar Sekaligus`}
+                subtitle="Pendaftar terpilih akan langsung masuk ke daftar Murid Diterima"
+                headerIcon={<Award className="h-5 w-5 text-[#0ac282]" />}
+                size="md"
+            >
+                <form onSubmit={submitBulkAccept} noValidate className="space-y-4">
+                    {majorSelectionEnabled && majors.length > 0 && (
+                        <div>
+                            <label className="mb-1.5 block text-[12.5px] font-semibold text-[var(--text-heading)]">
+                                Jurusan Tujuan (Opsional)
+                            </label>
+                            <CustomSelect
+                                value={bulkAcceptForm.data.accepted_major_id}
+                                onChange={(val) => bulkAcceptForm.setData('accepted_major_id', val)}
+                                options={[
+                                    {
+                                        value: '',
+                                        label: 'Otomatis ikuti pilihan utama masing-masing pendaftar',
+                                    },
+                                    ...majors.map((m) => ({ value: String(m.id), label: `${m.code} — ${m.name}` })),
+                                ]}
+                                ariaLabel="Jurusan tujuan terima massal"
+                            />
+                        </div>
+                    )}
+
+                    <div>
+                        <label className="mb-1.5 block text-[12.5px] font-semibold text-[var(--text-heading)]">
+                            Catatan Panitia (Opsional)
+                        </label>
+                        <textarea
+                            rows={2}
+                            maxLength={500}
+                            value={bulkAcceptForm.data.admin_note}
+                            onChange={(e) => bulkAcceptForm.setData('admin_note', e.target.value)}
+                            placeholder="Contoh: Diterima gelombang 1..."
+                            className="w-full rounded-[2px] border border-[var(--border-input)] bg-[var(--surface-input)] px-3 py-2 text-[12.5px] outline-none focus:border-[#01a9ac]"
+                        />
+                    </div>
+
+                    {strictQuotaEnforcement && (
+                        <ToggleRow
+                            size="sm"
+                            checked={bulkAcceptForm.data.allow_over_quota}
+                            onChange={(val) => bulkAcceptForm.setData('allow_over_quota', val)}
+                            label={
+                                <span className="text-[12px] text-[var(--text-primary)]">
+                                    Izinkan melampaui kuota jurusan jika kapasitas penuh
+                                </span>
+                            }
+                        />
+                    )}
+
+                    <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--border-default)] pt-3">
+                        <button
+                            type="button"
+                            onClick={() => setBulkAcceptOpen(false)}
+                            className="cursor-pointer rounded-[2px] border border-[var(--border-default)] bg-[var(--surface-card)] px-4 py-2 text-[12.5px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-canvas)]"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="submit"
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-[2px] bg-[#0ac282] px-4 py-2 text-[12.5px] font-semibold text-white hover:opacity-90"
+                        >
+                            <CheckCircle2 className="h-4 w-4" />
+                            <span>Konfirmasi Terima ({selectedIds.length})</span>
+                        </button>
+                    </div>
+                </form>
+            </AppModal>
         </>
     );
 }

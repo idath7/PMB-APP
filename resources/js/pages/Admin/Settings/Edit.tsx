@@ -1,10 +1,13 @@
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
     Building2,
+    CheckCircle2,
     Clock,
     CreditCard,
     Eye,
     EyeOff,
+    GitBranch,
+    GraduationCap,
     Image as ImageIcon,
     KeyRound,
     Lock,
@@ -13,6 +16,7 @@ import {
     Save,
     Send,
     Settings,
+    Sparkles,
     Trash2,
     Upload,
     Users,
@@ -33,6 +37,8 @@ import {
     formatDateTimeValue,
     useDateFormat,
 } from '../../../lib/datetime';
+
+import type { AdmissionWorkflowConfig } from '../../../types/spmb';
 
 interface NewApplicantWaConfigData {
     enabled: boolean;
@@ -70,6 +76,7 @@ interface SchoolSettingsData {
     openwa_session_name: string | null;
     openwa_timeout_seconds: number;
     new_applicant_wa_config_json: NewApplicantWaConfigData | null;
+    admission_config_json?: AdmissionWorkflowConfig | null;
 }
 
 interface OpenWaKeyStatus {
@@ -98,7 +105,7 @@ interface NotificationLogItem {
     created_at: string;
 }
 
-type TabKey = 'school' | 'regional' | 'theme' | 'payment' | 'openwa';
+type TabKey = 'school' | 'workflow' | 'regional' | 'theme' | 'payment' | 'openwa';
 
 async function rasterToPdfJpegBlob(file: File): Promise<File | null> {
     if (file.type === 'image/jpeg') return null;
@@ -171,6 +178,7 @@ export default function SettingsEdit({
     }
 
     const notifyCfg = settings.new_applicant_wa_config_json;
+    const admissionCfg = settings.admission_config_json;
     const form = useForm({
         app_name: settings.app_name || 'Portal SPMB',
         school_name: settings.school_name,
@@ -204,7 +212,39 @@ export default function SettingsEdit({
         notify_recipient_phones_text: (notifyCfg?.recipient_phones ?? []).join('\n'),
         notify_send_to_group: notifyCfg?.send_to_group ?? false,
         notify_group_ids_text: (notifyCfg?.group_ids ?? []).join('\n'),
+        admission_flow_mode: (admissionCfg?.flow_mode ?? 'direct_accept') as
+            | 'direct_accept'
+            | 'auto_accept'
+            | 'selection_ranking',
+        selection_module_enabled: admissionCfg?.selection_module_enabled ?? false,
+        reregistration_module_enabled: admissionCfg?.reregistration_module_enabled ?? true,
+        strict_quota_enforcement: admissionCfg?.strict_quota_enforcement ?? false,
+        major_selection_enabled: admissionCfg?.major_selection_enabled ?? true,
+        allow_accept_from_draft: admissionCfg?.allow_accept_from_draft ?? true,
     });
+
+    function applyWorkflowPreset(mode: 'direct_accept' | 'auto_accept' | 'selection_ranking') {
+        if (mode === 'direct_accept') {
+            form.setData((prev) => ({
+                ...prev,
+                admission_flow_mode: 'direct_accept',
+                selection_module_enabled: false,
+                strict_quota_enforcement: false,
+            }));
+        } else if (mode === 'auto_accept') {
+            form.setData((prev) => ({
+                ...prev,
+                admission_flow_mode: 'auto_accept',
+                selection_module_enabled: false,
+            }));
+        } else {
+            form.setData((prev) => ({
+                ...prev,
+                admission_flow_mode: 'selection_ranking',
+                selection_module_enabled: true,
+            }));
+        }
+    }
 
     const parsedRecipientCount = form.data.notify_recipient_phones_text
         .split(/[\n\r,;]+/)
@@ -263,6 +303,7 @@ export default function SettingsEdit({
 
     const tabs: { key: TabKey; label: string; icon: typeof Building2 }[] = [
         { key: 'school', label: 'Identitas & Logo', icon: Building2 },
+        { key: 'workflow', label: 'Alur Penerimaan', icon: GitBranch },
         { key: 'regional', label: 'Regional & Waktu', icon: Clock },
         { key: 'theme', label: 'Tampilan & Tema', icon: Palette },
         { key: 'payment', label: 'Biaya Pendaftaran', icon: CreditCard },
@@ -447,9 +488,16 @@ export default function SettingsEdit({
                                         value={form.data.school_level}
                                         onChange={(val) => form.setData('school_level', val)}
                                         options={[
-                                            { value: 'SMK', label: 'SMK' },
+                                            { value: 'SD', label: 'SD' },
+                                            { value: 'MI', label: 'MI' },
+                                            { value: 'SMP', label: 'SMP' },
+                                            { value: 'MTs', label: 'MTs' },
                                             { value: 'SMA', label: 'SMA' },
                                             { value: 'MA', label: 'MA' },
+                                            { value: 'SMK', label: 'SMK' },
+                                            { value: 'Pesantren', label: 'Pesantren / Pondok' },
+                                            { value: 'PKBM', label: 'PKBM / Kesetaraan' },
+                                            { value: 'Umum', label: 'Umum / Lembaga' },
                                         ]}
                                     />
                                 </div>
@@ -515,6 +563,152 @@ export default function SettingsEdit({
                                         value={form.data.address}
                                         onChange={(e) => form.setData('address', e.target.value)}
                                         className="w-full rounded-[2px] border border-[var(--border-input)] bg-[var(--surface-input)] px-3 py-2 text-[13px] outline-none focus:border-[#01a9ac]"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {activeTab === 'workflow' && (
+                        <div className="space-y-4">
+                            {/* 3 Preset Mode Cards */}
+                            <div>
+                                <h3 className="m-0 mb-2 text-[13px] font-bold text-[var(--text-heading)]">
+                                    Pilih Gaya Alur Penerimaan Sekolah
+                                </h3>
+                                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                                    {[
+                                        {
+                                            mode: 'direct_accept' as const,
+                                            title: 'Terima Langsung Panitia',
+                                            badge: 'Ringkas & Fleksibel',
+                                            icon: CheckCircle2,
+                                            accent: '#01a9ac',
+                                            desc: 'Tanpa seleksi/perangkingan. Panitia cukup tinjau pendaftar lalu klik Terima (satuan, ceklis massal, atau saat input manual).',
+                                        },
+                                        {
+                                            mode: 'auto_accept' as const,
+                                            title: 'Otomatis Diterima',
+                                            badge: 'Paling Cepat',
+                                            icon: Sparkles,
+                                            accent: '#0ac282',
+                                            desc: 'Begitu calon murid mengirim formulir (dan melunasi biaya bila berbayar), langsung otomatis tercatat di Murid Diterima.',
+                                        },
+                                        {
+                                            mode: 'selection_ranking' as const,
+                                            title: 'Seleksi & Perangkingan',
+                                            badge: 'Kompetitif',
+                                            icon: GraduationCap,
+                                            accent: '#fe9365',
+                                            desc: 'Aktifkan komponen penilaian, bobot jalur, simulasi perangkingan, dan matriks kuota untuk sekolah bersyarat seleksi.',
+                                        },
+                                    ].map((preset) => {
+                                        const Icon = preset.icon;
+                                        const active = form.data.admission_flow_mode === preset.mode;
+                                        return (
+                                            <button
+                                                key={preset.mode}
+                                                type="button"
+                                                onClick={() => applyWorkflowPreset(preset.mode)}
+                                                className={`flex cursor-pointer flex-col items-start rounded-[4px] border p-3.5 text-left transition-all ${
+                                                    active
+                                                        ? 'border-[#01a9ac] bg-[#01a9ac]/8 ring-1 ring-[#01a9ac]'
+                                                        : 'border-[var(--border-default)] bg-[var(--surface-canvas)] hover:border-[#01a9ac]/60'
+                                                }`}
+                                            >
+                                                <div className="mb-2 flex w-full items-center justify-between gap-2">
+                                                    <span
+                                                        className="inline-flex h-8 w-8 items-center justify-center rounded-[4px] text-white"
+                                                        style={{ backgroundColor: preset.accent }}
+                                                    >
+                                                        <Icon className="h-4 w-4" />
+                                                    </span>
+                                                    <span
+                                                        className={`rounded-[2px] px-2 py-0.5 text-[10.5px] font-bold ${
+                                                            active
+                                                                ? 'bg-[#01a9ac] text-white'
+                                                                : 'bg-[var(--surface-card)] text-[var(--text-muted)]'
+                                                        }`}
+                                                    >
+                                                        {active ? 'Aktif' : preset.badge}
+                                                    </span>
+                                                </div>
+                                                <div className="text-[13px] font-bold text-[var(--text-heading)]">
+                                                    {preset.title}
+                                                </div>
+                                                <p className="mt-1 mb-0 text-[11.5px] leading-relaxed text-[var(--text-muted)]">
+                                                    {preset.desc}
+                                                </p>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {/* Independent Modular Switches */}
+                            <div className="rounded-[4px] border border-[var(--border-default)] bg-[var(--surface-canvas)] p-3.5">
+                                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-default)] pb-2">
+                                    <div>
+                                        <h3 className="m-0 text-[13px] font-bold text-[var(--text-heading)]">
+                                            Saklar Modul & Aturan (Bebas Nyala / Mati Mandiri)
+                                        </h3>
+                                        <p className="m-0 text-[11.5px] text-[var(--text-muted)]">
+                                            Menu dan langkah yang dimatikan otomatis tersembunyi agar tampilan bersih.
+                                        </p>
+                                    </div>
+                                    <Link
+                                        href="/admin/form-fields"
+                                        className="text-[12px] font-semibold text-[#01a9ac] hover:underline"
+                                    >
+                                        Atur Wajib/Opsional NISN & Kolom Formulir →
+                                    </Link>
+                                </div>
+
+                                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                                    <ToggleRow
+                                        size="sm"
+                                        checked={form.data.selection_module_enabled}
+                                        onChange={(val) => form.setData('selection_module_enabled', val)}
+                                        variant="primary"
+                                        label="Modul Seleksi & Perangkingan"
+                                        description="Tampilkan menu Seleksi & Perangkingan, Matriks Kuota, input nilai, dan kolom skor."
+                                        className="rounded-[4px] border border-[var(--border-default)] bg-[var(--surface-card)] p-3"
+                                    />
+                                    <ToggleRow
+                                        size="sm"
+                                        checked={form.data.reregistration_module_enabled}
+                                        onChange={(val) => form.setData('reregistration_module_enabled', val)}
+                                        variant="success"
+                                        label="Modul Daftar Ulang"
+                                        description="Tampilkan menu Daftar Ulang serta tombol konfirmasi daftar ulang di portal murid."
+                                        className="rounded-[4px] border border-[var(--border-default)] bg-[var(--surface-card)] p-3"
+                                    />
+                                    <ToggleRow
+                                        size="sm"
+                                        checked={form.data.major_selection_enabled}
+                                        onChange={(val) => form.setData('major_selection_enabled', val)}
+                                        variant="primary"
+                                        label="Pilihan Jurusan / Peminatan"
+                                        description="Matikan untuk sekolah tanpa penjurusan (SD, MI, SMP, MTs, Pesantren umum)."
+                                        className="rounded-[4px] border border-[var(--border-default)] bg-[var(--surface-card)] p-3"
+                                    />
+                                    <ToggleRow
+                                        size="sm"
+                                        checked={form.data.strict_quota_enforcement}
+                                        onChange={(val) => form.setData('strict_quota_enforcement', val)}
+                                        variant="primary"
+                                        label="Pembatasan Kuota Ketat"
+                                        description="Jika nonaktif, kuota jurusan hanya tampil sebagai info tanpa memblokir penerimaan."
+                                        className="rounded-[4px] border border-[var(--border-default)] bg-[var(--surface-card)] p-3"
+                                    />
+                                    <ToggleRow
+                                        size="sm"
+                                        checked={form.data.allow_accept_from_draft}
+                                        onChange={(val) => form.setData('allow_accept_from_draft', val)}
+                                        variant="success"
+                                        label="Izinkan Terima dari Status Draft"
+                                        description="Panitia dapat langsung menerima pendaftar yang belum menekan kirim akhir (nomor daftar otomatis terbit)."
+                                        className="rounded-[4px] border border-[var(--border-default)] bg-[var(--surface-card)] p-3 md:col-span-2"
                                     />
                                 </div>
                             </div>

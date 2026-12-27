@@ -29,8 +29,8 @@ pub struct ManualRegistrationInput {
     pub major_ids: Vec<u64>,
     #[validate(required, max_length(150))]
     pub full_name: String,
-    #[validate(required, max_length(20))]
-    pub nisn: String,
+    #[validate(max_length(20))]
+    pub nisn: Option<String>,
     #[validate(max_length(20))]
     pub nik: Option<String>,
     #[validate(required, max_length(8))]
@@ -91,6 +91,7 @@ pub struct AdminUploadDocParams {
 pub async fn create(Authenticated(actor): Authenticated<User>) -> laravel::Result<Page> {
     let scoped_majors = rbac::user_scoped_major_ids(&actor).await?;
     let can_direct_verify = rbac::user_has_permission(&actor, "registrations.verify").await?;
+    let can_direct_accept = can_direct_verify || rbac::user_has_permission(&actor, "selection.finalize").await?;
 
     let active_year = AcademicYear::query()
         .filter(AcademicYear::is_active.eq(true))
@@ -148,6 +149,7 @@ pub async fn create(Authenticated(actor): Authenticated<User>) -> laravel::Resul
             formConfig => form_config,
             scopedMajorIds => scoped_majors,
             canDirectVerify => can_direct_verify,
+            canDirectAccept => can_direct_accept,
         },
     ))
 }
@@ -159,42 +161,44 @@ pub async fn store(
     let (form, request) = input.into_parts();
     let scoped_majors = rbac::user_scoped_major_ids(&actor).await?;
 
+    let school = SchoolSetting::current().await?;
+    let admission_cfg = school.effective_admission_config();
+
     let wave = AdmissionWave::find_or_fail(form.wave_id).await?;
     let track = AdmissionTrack::find_or_fail(form.track_id).await?;
     if !track.is_active || track.academic_year_id != wave.academic_year_id {
         invalid!(track_id => "Jalur pendaftaran tidak valid untuk gelombang yang dipilih.");
     }
 
-    let unique_majors: Vec<u64> = {
-        let mut seen = HashSet::new();
-        form.major_ids.iter().copied().filter(|id| seen.insert(*id)).collect()
+    let unique_majors = match reg_actions::resolve_flexible_major_ids(
+        &form.major_ids,
+        track.max_major_choices,
+        admission_cfg.major_selection_enabled,
+    )
+    .await?
+    {
+        Ok(list) => list,
+        Err(msg) => invalid!(major_ids => msg),
     };
 
-    if unique_majors.is_empty() {
-        invalid!(major_ids => "Pilih minimal 1 jurusan / peminatan.");
-    }
-    if unique_majors.len() > track.max_major_choices.max(1) as usize {
-        invalid!(major_ids => "Jumlah pilihan jurusan melebihi batas maksimal jalur.");
-    }
-
-    if let Some(ref allowed) = scoped_majors {
+    if let Some(ref allowed) = scoped_majors
+        && !unique_majors.is_empty()
+    {
         let allowed_set: HashSet<u64> = allowed.iter().copied().collect();
         if !unique_majors.iter().any(|id| allowed_set.contains(id)) {
             invalid!(major_ids => "Minimal satu pilihan jurusan harus berada dalam cakupan role Anda.");
         }
     }
 
-    let valid_major_count = Major::query()
-        .filter(Major::id.is_in(&unique_majors) & Major::is_active.eq(true))
-        .count()
-        .await?;
-    if valid_major_count != unique_majors.len() as u64 {
-        invalid!(major_ids => "Salah satu jurusan yang dipilih tidak tersedia.");
-    }
+    // Validate configured form fields (system required + custom fields)
+    let form_fields = FormField::ensure_defaults().await?;
+    let nisn_required = reg_actions::is_nisn_required(&form_fields);
 
     // Strict numeric validation on identifier & phone fields
-    let clean_nisn = match digits::validate_digits_only(&form.nisn, "NISN", 10, 10) {
-        Ok(v) => v,
+    let clean_nisn = match digits::validate_optional_digits(form.nisn.as_deref(), "NISN", 10, 10) {
+        Ok(Some(v)) => Some(v),
+        Ok(None) if nisn_required => invalid!(nisn => "Kolom NISN wajib diisi (10 digit angka)."),
+        Ok(None) => None,
         Err(msg) => invalid!(nisn => msg),
     };
     let clean_nik = match digits::validate_optional_digits(form.nik.as_deref(), "NIK", 16, 16) {
@@ -229,10 +233,9 @@ pub async fn store(
             Err(msg) => invalid!(guardian_phone => msg),
         };
 
-    // Validate configured form fields (system required + custom fields)
-    let form_fields = FormField::ensure_defaults().await?;
     let grad_year_str = form.graduation_year.map(|y| y.to_string());
     let mut sys_vals: HashMap<&str, Option<&str>> = HashMap::new();
+    sys_vals.insert("nisn", clean_nisn.as_deref());
     sys_vals.insert("nik", clean_nik.as_deref());
     sys_vals.insert("religion", form.religion.as_deref());
     sys_vals.insert("previous_school_npsn", clean_npsn.as_deref());
@@ -255,7 +258,7 @@ pub async fn store(
         Err((_key, msg)) => invalid!(custom_fields => msg),
     };
 
-    // Check duplicate NISN in the same academic year (and on other user accounts)
+    // Check duplicate NISN in the same academic year (when NISN is provided)
     let year_wave_ids: Vec<u64> = AdmissionWave::query()
         .filter(AdmissionWave::academic_year_id.eq(wave.academic_year_id))
         .get()
@@ -263,20 +266,20 @@ pub async fn store(
         .into_iter()
         .map(|w| w.id)
         .collect();
-    let duplicate_nisn = if !year_wave_ids.is_empty() {
-        Registration::query()
+    if let Some(ref nisn_val) = clean_nisn
+        && !year_wave_ids.is_empty()
+    {
+        let duplicate_nisn = Registration::query()
             .filter(
                 Registration::wave_id.is_in(&year_wave_ids)
-                    & Registration::nisn.eq(&clean_nisn)
+                    & Registration::nisn.eq(nisn_val)
                     & Registration::status.ne("rejected"),
             )
             .exists()
-            .await?
-    } else {
-        false
-    };
-    if duplicate_nisn {
-        invalid!(nisn => "NISN ini sudah terdaftar pada tahun ajaran yang sama.");
+            .await?;
+        if duplicate_nisn {
+            invalid!(nisn => "NISN ini sudah terdaftar pada tahun ajaran yang sama.");
+        }
     }
     if let Some(ref nik_val) = clean_nik
         && !year_wave_ids.is_empty()
@@ -328,22 +331,28 @@ pub async fn store(
                 phone: Some(clean_phone_wa.clone()),
                 previous_school_name: Some(form.previous_school_name.trim().to_owned()),
                 birth_date: form.birth_date,
-                nisn: Some(clean_nisn.clone()),
+                nisn: clean_nisn.clone(),
                 user_type: "applicant".to_owned(),
                 is_super_admin: false,
                 is_active: true,
                 password: plain_password.as_str(),
             })
             .await?;
+            let nisn_note = clean_nisn
+                .as_deref()
+                .map(|n| format!(" / NISN: {n}"))
+                .unwrap_or_default();
             (
                 created_user,
                 Some(format!(
-                    "Akun portal dibuat (WA: {clean_phone_wa} / NISN: {clean_nisn} / Sandi: {plain_password})."
+                    "Akun portal dibuat (WA: {clean_phone_wa}{nisn_note} / Sandi: {plain_password})."
                 )),
             )
         }
     } else {
         let safe_nisn_slug: String = clean_nisn
+            .as_deref()
+            .unwrap_or("")
             .chars()
             .filter(|c| c.is_ascii_alphanumeric())
             .take(16)
@@ -367,28 +376,38 @@ pub async fn store(
             phone: Some(clean_phone_wa.clone()),
             previous_school_name: Some(form.previous_school_name.trim().to_owned()),
             birth_date: form.birth_date,
-            nisn: Some(clean_nisn.clone()),
+            nisn: clean_nisn.clone(),
             user_type: "applicant".to_owned(),
             is_super_admin: false,
             is_active: true,
             password: plain_password.as_str(),
         })
         .await?;
+        let nisn_note = clean_nisn
+            .as_deref()
+            .map(|n| format!(" / NISN: {n}"))
+            .unwrap_or_default();
         (
             created_user,
             Some(format!(
-                "Akun login WA: {clean_phone_wa} / NISN: {clean_nisn} · Sandi: {plain_password}."
+                "Akun login WA: {clean_phone_wa}{nisn_note} · Sandi: {plain_password}."
             )),
         )
     };
 
-    let school = SchoolSetting::current().await?;
     let year = AcademicYear::find_or_fail(wave.academic_year_id).await?;
     let needs_payment = reg_actions::requires_registration_payment(&school, &wave, &track);
     let can_direct_verify = rbac::user_has_permission(&actor, "registrations.verify").await?;
+    let can_direct_accept = can_direct_verify || rbac::user_has_permission(&actor, "selection.finalize").await?;
 
     let requested_status = form.initial_status.as_deref().unwrap_or("submitted");
-    let (status, verified_at, verified_by) = if requested_status == "verified" && can_direct_verify && !needs_payment {
+    let wants_accept = !needs_payment
+        && ((requested_status == "accepted" && can_direct_accept)
+            || (requested_status == "submitted" && admission_cfg.is_auto_accept()));
+
+    let (status, verified_at, verified_by) = if wants_accept {
+        ("accepted".to_owned(), Some(laravel::now().timestamp()), Some(actor.id))
+    } else if requested_status == "verified" && can_direct_verify && !needs_payment {
         ("verified".to_owned(), Some(laravel::now().timestamp()), Some(actor.id))
     } else if needs_payment {
         ("pending_payment".to_owned(), None, None)
@@ -420,7 +439,7 @@ pub async fn store(
         track_id: track.id,
         status: status.clone(),
         full_name: form.full_name.trim().to_owned(),
-        nisn: Some(clean_nisn),
+        nisn: clean_nisn,
         nik: clean_nik,
         gender: Some(gender),
         birth_place: Some(form.birth_place.trim().to_owned()),
@@ -448,6 +467,31 @@ pub async fn store(
     .await?;
 
     reg_actions::sync_major_choices(registration.id, &unique_majors).await?;
+
+    if wants_accept {
+        let accepted_major_id = unique_majors.first().copied();
+        let summary = format!(
+            "Panitia {} menyimpan input manual langsung Diterima: {} ({reg_number})",
+            actor.name, registration.full_name
+        );
+        let (updated_reg, _) = reg_actions::finalize_acceptance(
+            &school,
+            &wave,
+            registration,
+            reg_actions::AcceptRegistrationOptions {
+                actor_user_id: Some(actor.id),
+                accepted_major_id,
+                admin_note: Some("Diterima langsung saat input manual panitia".to_owned()),
+                allow_over_quota: !admission_cfg.strict_quota_enforcement,
+                ip_address: Some(request.ip().to_string()),
+                audit_action: "registration.manual_accept",
+                audit_summary: summary,
+                send_whatsapp: form.send_whatsapp,
+            },
+        )
+        .await?;
+        registration = updated_reg;
+    }
 
     if needs_payment {
         let _ = reg_actions::ensure_registration_invoice(&registration, &wave).await?;
@@ -515,6 +559,7 @@ pub async fn store(
             None
         };
         let status_label = match status.as_str() {
+            "accepted" => "Diterima",
             "verified" => "Terverifikasi",
             "pending_payment" => "Menunggu Pembayaran",
             _ => "Antre Verifikasi",

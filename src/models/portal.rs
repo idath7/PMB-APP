@@ -90,7 +90,7 @@ const DEFAULT_SYSTEM_FIELDS: &[DefaultSystemField] = &[
         max_length: Some(10),
         placeholder: Some("10 digit angka NISN"),
         help_text: Some("Masukkan tepat 10 digit angka NISN tanpa spasi."),
-        is_locked: true,
+        is_locked: false,
         is_required: true,
         sort_order: 8,
     },
@@ -1672,7 +1672,7 @@ impl PortalContent {
             faq_items_json: Some(PortalFaqItemList(default_faqs)),
             contact_hours: Some("Senin – Jumat, 08:00 – 15:00 WIB".to_owned()),
             contact_whatsapp: school.phone.clone(),
-            footer_note: Some("Portal Resmi Sistem Pendaftaran Murid Baru".to_owned()),
+            footer_note: Some("Portal Sistem Pendaftaran Murid Baru".to_owned()),
         })
         .await
     }
@@ -1724,7 +1724,7 @@ impl PortalSlide {
 
         create!(PortalSlide {
             badge: if content.hero_badge.trim().is_empty() {
-                format!("SPMB {} Resmi", school.school_level)
+                format!("SPMB {}", school.school_level)
             } else {
                 content.hero_badge.clone()
             },
@@ -1769,7 +1769,7 @@ impl PortalSlide {
             badge: "Transparan & Terverifikasi QR".to_owned(),
             title: "Pantau Status Verifikasi & Pengumuman Secara Langsung".to_owned(),
             subtitle: Some(
-                "Setiap pendaftar memperoleh nomor registrasi, Kartu Pendaftaran PDF, dan Surat Keterangan Lulus dengan kode QR resmi sekolah.".to_owned(),
+                "Setiap pendaftar memperoleh nomor registrasi, Kartu Pendaftaran PDF, dan Surat Keterangan Diterima dengan kode QR verifikasi sekolah.".to_owned(),
             ),
             cta_primary_label: Some("Cek Pengumuman".to_owned()),
             cta_primary_url: Some("/cek-status".to_owned()),

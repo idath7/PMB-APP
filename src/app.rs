@@ -33,7 +33,7 @@ pub fn configure() -> ApplicationBuilder {
             head.defaults(
                 Head::new()
                     .title_template(format!("%s — {}", config.app.name))
-                    .description("Portal resmi Sistem Penerimaan Murid Baru (SPMB).")
+                    .description("Portal Sistem Penerimaan Murid Baru (SPMB).")
                     .og_type(OgType::Website)
                     .og_site_name(&config.app.name)
                     .og_locale("id_ID")

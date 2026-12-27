@@ -137,3 +137,30 @@ pub async fn require_permission(
 
     Ok(next.run(request).await)
 }
+
+#[middleware]
+pub async fn require_any_permission(
+    auth: Auth<User>,
+    request: Request,
+    next: Next,
+    permissions: &'static [&'static str],
+) -> laravel::Result<Response> {
+    let Some(user) = auth.user().await? else {
+        laravel::abort!(403);
+    };
+
+    if !user.is_active {
+        laravel::abort!(403);
+    }
+
+    let mut allowed = false;
+    for &perm in permissions {
+        if rbac::user_has_permission(&user, perm).await? {
+            allowed = true;
+            break;
+        }
+    }
+    laravel::abort_unless(allowed, 403)?;
+
+    Ok(next.run(request).await)
+}

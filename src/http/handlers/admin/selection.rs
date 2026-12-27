@@ -66,7 +66,7 @@ struct ReregistrationRow {
     phone_wa: Option<String>,
     wave_name: String,
     track_name: String,
-    accepted_major_id: u64,
+    accepted_major_id: Option<u64>,
     accepted_major_code: String,
     accepted_major_name: String,
     status: String,
@@ -315,10 +315,10 @@ pub async fn reregistrations_index(Authenticated(user): Authenticated<User>) -> 
         .into_iter()
         .map(|rr| {
             let reg = regs.get(&rr.registration_id);
-            let (m_code, m_name) = majors
-                .get(&rr.accepted_major_id)
-                .cloned()
-                .unwrap_or_else(|| ("—".to_owned(), "—".to_owned()));
+            let (m_code, m_name) = rr
+                .accepted_major_id
+                .and_then(|mid| majors.get(&mid).cloned())
+                .unwrap_or_else(|| ("—".to_owned(), "Umum".to_owned()));
             ReregistrationRow {
                 id: rr.id,
                 registration_id: rr.registration_id,
@@ -360,10 +360,13 @@ pub async fn verify_reregistration(
 ) -> laravel::Result<Redirect> {
     let (form, request) = input.into_parts();
 
-    if let Some(scoped) = rbac::user_scoped_major_ids(&user).await?
-        && !scoped.contains(&reregistration.accepted_major_id)
-    {
-        laravel::abort!(404);
+    if let Some(scoped) = rbac::user_scoped_major_ids(&user).await? {
+        let allowed = reregistration
+            .accepted_major_id
+            .is_some_and(|mid| scoped.contains(&mid));
+        if !allowed {
+            laravel::abort!(404);
+        }
     }
 
     let mut registration = Registration::find_or_fail(reregistration.registration_id).await?;

@@ -75,9 +75,11 @@ async fn build_public_summary(reg: &Registration) -> laravel::Result<PublicRegis
         .first()
         .await?
     {
-        Major::find(rr.accepted_major_id)
-            .await?
-            .map(|m| format!("{} ({})", m.name, m.code))
+        if let Some(mid) = rr.accepted_major_id {
+            Major::find(mid).await?.map(|m| format!("{} ({})", m.name, m.code))
+        } else {
+            None
+        }
     } else {
         None
     };

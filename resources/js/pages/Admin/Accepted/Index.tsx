@@ -1,4 +1,4 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     Award,
     CheckCircle2,
@@ -23,7 +23,7 @@ import { CustomSelect } from '../../../components/ui/CustomSelect';
 import { DataPagination } from '../../../components/ui/DataPagination';
 import { usePermission } from '../../../hooks/usePermission';
 import { useDateFormat } from '../../../lib/datetime';
-import type { PaginatedData } from '../../../types/spmb';
+import type { PaginatedData, SharedProps } from '../../../types/spmb';
 
 interface AcceptedStats {
     total_accepted: number;
@@ -97,6 +97,12 @@ export default function AcceptedIndex({
     scopedMajorIds,
     filters,
 }: AcceptedIndexProps) {
+    const page = usePage<SharedProps>();
+    const admissionCfg = page.props.school.admission_config;
+    const selectionEnabled = admissionCfg?.selection_module_enabled ?? false;
+    const reregistrationEnabled = admissionCfg?.reregistration_module_enabled ?? true;
+    const majorSelectionEnabled = admissionCfg?.major_selection_enabled ?? true;
+
     const { can } = usePermission();
     const { formatDateTime } = useDateFormat();
 
@@ -209,13 +215,17 @@ export default function AcceptedIndex({
 
     return (
         <>
-            <Head title="Murid Resmi Diterima" />
+            <Head title="Murid Diterima" />
             <PageHeader
-                title="Daftar Murid Baru Resmi Diterima"
-                description="Direktori resmi calon murid yang telah dinyatakan diterima beserta status daftar ulang, cetak SKL, dan ekspor data."
+                title="Daftar Murid Diterima"
+                description={
+                    reregistrationEnabled
+                        ? 'Direktori calon murid yang telah dinyatakan diterima beserta status daftar ulang, cetak SKL, dan ekspor data.'
+                        : 'Direktori calon murid yang telah dinyatakan diterima lengkap dengan cetak SKL dan ekspor Excel/PDF.'
+                }
                 icon={<Award className="h-6 w-6" />}
                 iconBgClass="bg-[#0ac282]"
-                breadcrumbs={[{ label: 'Operasional SPMB' }, { label: 'Murid Resmi Diterima' }]}
+                breadcrumbs={[{ label: 'Operasional SPMB' }, { label: 'Murid Diterima' }]}
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         {can('registrations.export') && (
@@ -238,7 +248,7 @@ export default function AcceptedIndex({
                                 </a>
                             </>
                         )}
-                        {can('reregistrations.manage') && (
+                        {reregistrationEnabled && can('reregistrations.manage') && (
                             <Link
                                 href="/admin/reregistrations"
                                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--surface-card)] px-3 py-2 text-[12.5px] font-semibold text-[var(--text-heading)] hover:border-[#01a9ac] hover:text-[#01a9ac]"
@@ -255,47 +265,59 @@ export default function AcceptedIndex({
                 <div className="mb-5 flex items-center gap-2.5 rounded-[5px] border-l-4 border-[#0ac282] bg-[var(--surface-card)] px-4 py-3 text-[13px] shadow-sm">
                     <Shield className="h-4 w-4 shrink-0 text-[#0ac282]" />
                     <span>
-                        Mode <strong>Cakupan Jurusan Terbatas</strong> aktif — hanya menampilkan murid resmi diterima
-                        sesuai jurusan pada role Anda.
+                        Mode <strong>Cakupan Jurusan Terbatas</strong> aktif — hanya menampilkan murid diterima sesuai
+                        jurusan pada role Anda.
                     </span>
                 </div>
             )}
 
-            {/* 4 Signature Gradient KPI Cards */}
-            <div className="mb-[26px] grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
-                <KpiCard
-                    variant="green"
-                    value={stats.total_accepted}
-                    label="Total Resmi Diterima"
-                    footerText="Gabungan diterima & daftar ulang sah"
-                    bars={[55, 72, 68, 86, 94]}
-                />
-                <KpiCard
-                    variant="teal"
-                    value={stats.rereg_verified}
-                    label="Daftar Ulang Sah"
-                    footerText="Resmi tercatat sebagai murid baru"
-                    bars={[42, 60, 74, 82, 90]}
-                />
-                <KpiCard
-                    variant="yellow"
-                    value={stats.rereg_confirmed}
-                    label="Menunggu Pengesahan DU"
-                    footerText="Sudah konfirmasi dari portal siswa"
-                    bars={[30, 52, 64, 58, 70]}
-                />
-                <KpiCard
-                    variant="pink"
-                    value={stats.rereg_pending}
-                    label="Belum Daftar Ulang"
-                    footerText="Menunggu konfirmasi kesediaan siswa"
-                    bars={[48, 40, 62, 54, 46]}
-                />
-            </div>
+            {/* KPI Cards (adapts cleanly when Daftar Ulang module is disabled) */}
+            {reregistrationEnabled ? (
+                <div className="mb-[26px] grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+                    <KpiCard
+                        variant="green"
+                        value={stats.total_accepted}
+                        label="Total Diterima"
+                        footerText="Seluruh murid berstatus diterima"
+                        bars={[55, 72, 68, 86, 94]}
+                    />
+                    <KpiCard
+                        variant="teal"
+                        value={stats.rereg_verified}
+                        label="Daftar Ulang Sah"
+                        footerText="Tercatat selesai daftar ulang"
+                        bars={[42, 60, 74, 82, 90]}
+                    />
+                    <KpiCard
+                        variant="yellow"
+                        value={stats.rereg_confirmed}
+                        label="Menunggu Pengesahan DU"
+                        footerText="Sudah konfirmasi dari portal siswa"
+                        bars={[30, 52, 64, 58, 70]}
+                    />
+                    <KpiCard
+                        variant="pink"
+                        value={stats.rereg_pending}
+                        label="Belum Daftar Ulang"
+                        footerText="Menunggu konfirmasi kesediaan siswa"
+                        bars={[48, 40, 62, 54, 46]}
+                    />
+                </div>
+            ) : (
+                <div className="mb-[26px] grid grid-cols-1 gap-5 sm:grid-cols-2">
+                    <KpiCard
+                        variant="green"
+                        value={stats.total_accepted}
+                        label="Total Murid Diterima"
+                        footerText="Seluruh peserta diterima sesuai filter aktif"
+                        bars={[55, 72, 68, 86, 94]}
+                    />
+                </div>
+            )}
 
             <AdmintyCard
-                title={`Murid Baru Resmi Diterima (${students.total.toLocaleString('id-ID')})`}
-                subtitle="Hanya menampilkan peserta yang telah sah ditetapkan diterima lewat Finalisasi Seleksi maupun Penetapan Langsung"
+                title={`Murid Diterima (${students.total.toLocaleString('id-ID')})`}
+                subtitle="Menampilkan seluruh peserta yang telah ditetapkan diterima oleh panitia maupun alur otomatis"
                 topBorder="success"
                 noPadding
             >
@@ -346,21 +368,23 @@ export default function AcceptedIndex({
                             />
                         </div>
 
-                        <div className="lg:col-span-2">
-                            <CustomSelect
-                                size="sm"
-                                value={majorId}
-                                onChange={(next) => {
-                                    setMajorId(next);
-                                    visit({ major_id: next, page: 1 });
-                                }}
-                                options={[
-                                    { value: '', label: 'Semua Jurusan' },
-                                    ...majors.map((m) => ({ value: String(m.id), label: `${m.code} — ${m.name}` })),
-                                ]}
-                                ariaLabel="Filter jurusan diterima"
-                            />
-                        </div>
+                        {majorSelectionEnabled && majors.length > 0 && (
+                            <div className="lg:col-span-2">
+                                <CustomSelect
+                                    size="sm"
+                                    value={majorId}
+                                    onChange={(next) => {
+                                        setMajorId(next);
+                                        visit({ major_id: next, page: 1 });
+                                    }}
+                                    options={[
+                                        { value: '', label: 'Semua Jurusan' },
+                                        ...majors.map((m) => ({ value: String(m.id), label: `${m.code} — ${m.name}` })),
+                                    ]}
+                                    ariaLabel="Filter jurusan diterima"
+                                />
+                            </div>
+                        )}
 
                         <div className="lg:col-span-2">
                             <CustomSelect
@@ -374,27 +398,29 @@ export default function AcceptedIndex({
                                     { value: '', label: 'Semua Jalur' },
                                     ...tracks.map((t) => ({ value: String(t.id), label: t.name })),
                                 ]}
-                                ariaLabel="Filter jalur seleksi"
+                                ariaLabel="Filter jalur"
                             />
                         </div>
 
-                        <div className="lg:col-span-2">
-                            <CustomSelect
-                                size="sm"
-                                value={reregStatus}
-                                onChange={(next) => {
-                                    setReregStatus(next);
-                                    visit({ rereg_status: next, page: 1 });
-                                }}
-                                options={[
-                                    { value: 'all', label: 'Semua Status DU' },
-                                    { value: 'verified', label: 'Daftar Ulang Sah' },
-                                    { value: 'confirmed', label: 'Menunggu Pengesahan' },
-                                    { value: 'pending', label: 'Belum Daftar Ulang' },
-                                ]}
-                                ariaLabel="Filter status daftar ulang"
-                            />
-                        </div>
+                        {reregistrationEnabled && (
+                            <div className="lg:col-span-2">
+                                <CustomSelect
+                                    size="sm"
+                                    value={reregStatus}
+                                    onChange={(next) => {
+                                        setReregStatus(next);
+                                        visit({ rereg_status: next, page: 1 });
+                                    }}
+                                    options={[
+                                        { value: 'all', label: 'Semua Status DU' },
+                                        { value: 'verified', label: 'Daftar Ulang Sah' },
+                                        { value: 'confirmed', label: 'Menunggu Pengesahan' },
+                                        { value: 'pending', label: 'Belum Daftar Ulang' },
+                                    ]}
+                                    ariaLabel="Filter status daftar ulang"
+                                />
+                            </div>
+                        )}
 
                         <div className="flex items-center sm:col-span-2 lg:col-span-1 lg:justify-end">
                             {hasActiveFilter && (
@@ -415,23 +441,27 @@ export default function AcceptedIndex({
                 {rows.length === 0 ? (
                     <div className="flex flex-col items-center justify-center px-6 py-12 text-center text-[var(--text-muted)]">
                         <Award className="mb-2 h-8 w-8 opacity-40" />
-                        <p className="m-0 text-[14px] font-semibold">Belum ada murid resmi diterima yang cocok</p>
+                        <p className="m-0 text-[14px] font-semibold">Belum ada murid diterima yang cocok</p>
                         <p className="mt-1 mb-0 max-w-md text-[12px]">
-                            Tetapkan peserta diterima melalui <strong>Seleksi & Perangkingan → Finalisasi</strong> atau
-                            tombol <strong>Tetapkan Resmi Diterima</strong> pada halaman detail pendaftar.
+                            Tetapkan peserta diterima langsung dari menu <strong>Data Pendaftar</strong> (tombol{' '}
+                            <strong>Terima</strong> satuan/massal) atau saat <strong>Input Siswa Manual</strong>.
                         </p>
                     </div>
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full min-w-[920px] border-collapse text-left text-[13px]">
+                        <table className="w-full min-w-[760px] border-collapse text-left text-[13px]">
                             <thead>
                                 <tr className="border-b border-[var(--border-table)] bg-[var(--surface-canvas)] text-[var(--text-heading)]">
                                     <th className="py-3 pr-3 pl-5 font-semibold">No. Daftar</th>
                                     <th className="px-3 py-3 font-semibold">Calon Murid & Asal Sekolah</th>
                                     <th className="px-3 py-3 font-semibold">Gelombang / Jalur</th>
-                                    <th className="px-3 py-3 font-semibold">Jurusan Resmi Diterima</th>
-                                    <th className="px-3 py-3 text-center font-semibold">Status Daftar Ulang</th>
-                                    <th className="px-3 py-3 text-center font-semibold">Skor</th>
+                                    {majorSelectionEnabled && (
+                                        <th className="px-3 py-3 font-semibold">Jurusan Diterima</th>
+                                    )}
+                                    {reregistrationEnabled && (
+                                        <th className="px-3 py-3 text-center font-semibold">Status Daftar Ulang</th>
+                                    )}
+                                    {selectionEnabled && <th className="px-3 py-3 text-center font-semibold">Skor</th>}
                                     <th className="py-3 pr-5 pl-3 text-right font-semibold">Aksi</th>
                                 </tr>
                             </thead>
@@ -471,34 +501,40 @@ export default function AcceptedIndex({
                                                     {row.track_name}
                                                 </div>
                                             </td>
-                                            <td className="px-3 py-3 align-top">
-                                                <span className="inline-flex items-center gap-1 rounded-[3px] bg-[#0ac282]/15 px-2 py-0.5 text-[11.5px] font-bold text-[#0ac282]">
-                                                    <CheckCircle2 className="h-3 w-3" />
-                                                    <span>{row.accepted_major_code}</span>
-                                                </span>
-                                                <div className="mt-0.5 text-[12px] text-[var(--text-primary)]">
-                                                    {row.accepted_major_name}
-                                                </div>
-                                            </td>
-                                            <td className="px-3 py-3 text-center align-top">
-                                                <span
-                                                    className="inline-block rounded-[3px] px-2.5 py-0.5 text-[11px] font-semibold text-white"
-                                                    style={{ backgroundColor: badge.bg }}
-                                                >
-                                                    {badge.label}
-                                                </span>
-                                                {(row.verified_at || row.confirmed_at) && (
-                                                    <div className="mt-1 flex items-center justify-center gap-1 text-[10.5px] text-[var(--text-muted)]">
-                                                        <Clock className="h-3 w-3" />
-                                                        <span>
-                                                            {formatDateTime(row.verified_at ?? row.confirmed_at)}
-                                                        </span>
+                                            {majorSelectionEnabled && (
+                                                <td className="px-3 py-3 align-top">
+                                                    <span className="inline-flex items-center gap-1 rounded-[3px] bg-[#0ac282]/15 px-2 py-0.5 text-[11.5px] font-bold text-[#0ac282]">
+                                                        <CheckCircle2 className="h-3 w-3" />
+                                                        <span>{row.accepted_major_code}</span>
+                                                    </span>
+                                                    <div className="mt-0.5 text-[12px] text-[var(--text-primary)]">
+                                                        {row.accepted_major_name}
                                                     </div>
-                                                )}
-                                            </td>
-                                            <td className="px-3 py-3 text-center align-top font-mono text-[12.5px] font-bold text-[var(--text-heading)]">
-                                                {row.final_score ?? '—'}
-                                            </td>
+                                                </td>
+                                            )}
+                                            {reregistrationEnabled && (
+                                                <td className="px-3 py-3 text-center align-top">
+                                                    <span
+                                                        className="inline-block rounded-[3px] px-2.5 py-0.5 text-[11px] font-semibold text-white"
+                                                        style={{ backgroundColor: badge.bg }}
+                                                    >
+                                                        {badge.label}
+                                                    </span>
+                                                    {(row.verified_at || row.confirmed_at) && (
+                                                        <div className="mt-1 flex items-center justify-center gap-1 text-[10.5px] text-[var(--text-muted)]">
+                                                            <Clock className="h-3 w-3" />
+                                                            <span>
+                                                                {formatDateTime(row.verified_at ?? row.confirmed_at)}
+                                                            </span>
+                                                        </div>
+                                                    )}
+                                                </td>
+                                            )}
+                                            {selectionEnabled && (
+                                                <td className="px-3 py-3 text-center align-top font-mono text-[12.5px] font-bold text-[var(--text-heading)]">
+                                                    {row.final_score ?? '—'}
+                                                </td>
+                                            )}
                                             <td className="py-3 pr-5 pl-3 text-right align-top">
                                                 <div className="inline-flex flex-wrap justify-end gap-1.5">
                                                     <Link

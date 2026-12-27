@@ -655,14 +655,7 @@ pub fn generate_acceptance_letter_pdf(data: &AcceptanceLetterPdfData) -> Vec<u8>
     );
 
     c.set_fill_rgb(0.14, 0.17, 0.22);
-    pdf_draw_text(
-        &mut c,
-        f_bold,
-        15.0,
-        128.0,
-        690.0,
-        "SURAT KETERANGAN LULUS SELEKSI SPMB",
-    );
+    pdf_draw_text(&mut c, f_bold, 15.0, 128.0, 690.0, "SURAT KETERANGAN DITERIMA SPMB");
     c.set_fill_rgb(0.039, 0.761, 0.510);
     pdf_draw_text(
         &mut c,
@@ -680,7 +673,7 @@ pub fn generate_acceptance_letter_pdf(data: &AcceptanceLetterPdfData) -> Vec<u8>
         10.0,
         46.0,
         636.0,
-        "Berdasarkan hasil verifikasi berkas dan perangkingan seleksi resmi Panitia SPMB,",
+        "Berdasarkan keputusan Panitia Sistem Penerimaan Murid Baru (SPMB),",
     );
     pdf_draw_text(
         &mut c,
@@ -691,15 +684,21 @@ pub fn generate_acceptance_letter_pdf(data: &AcceptanceLetterPdfData) -> Vec<u8>
         "dengan ini menerangkan bahwa calon murid berikut DINYATAKAN DITERIMA:",
     );
 
-    let rows: Vec<(&str, String)> = vec![
+    let mut rows: Vec<(&str, String)> = vec![
         ("Nama Lengkap", data.full_name.clone()),
         ("NISN", data.nisn.clone()),
         ("Asal Sekolah", data.previous_school.clone()),
         ("Gelombang / Jalur", format!("{} / {}", data.wave_name, data.track_name)),
-        ("Jurusan Diterima", data.accepted_major.clone()),
-        ("Skor Seleksi Akhir", data.final_score.clone()),
-        ("Status Daftar Ulang", data.reregistration_status.clone()),
     ];
+    if !data.accepted_major.trim().is_empty() && data.accepted_major.trim() != "-" {
+        rows.push(("Jurusan / Peminatan", data.accepted_major.clone()));
+    }
+    if !data.final_score.trim().is_empty() && data.final_score.trim() != "-" {
+        rows.push(("Skor Seleksi Akhir", data.final_score.clone()));
+    }
+    if !data.reregistration_status.trim().is_empty() && data.reregistration_status.trim() != "-" {
+        rows.push(("Status Daftar Ulang", data.reregistration_status.clone()));
+    }
 
     let mut y = 582.0;
     for (label, value) in rows {
@@ -722,14 +721,12 @@ pub fn generate_acceptance_letter_pdf(data: &AcceptanceLetterPdfData) -> Vec<u8>
     c.restore_state();
 
     c.set_fill_rgb(0.02, 0.52, 0.34);
-    pdf_draw_text(
-        &mut c,
-        f_bold,
-        11.0,
-        60.0,
-        355.0,
-        &format!("KEPUTUSAN: DITERIMA DI JURUSAN {}", data.accepted_major),
-    );
+    let decision_banner = if !data.accepted_major.trim().is_empty() && data.accepted_major.trim() != "-" {
+        format!("KEPUTUSAN: DITERIMA — {}", data.accepted_major)
+    } else {
+        format!("KEPUTUSAN: DITERIMA DI {}", data.school_name)
+    };
+    pdf_draw_text(&mut c, f_bold, 11.0, 60.0, 355.0, &decision_banner);
 
     // QR Code & Signature
     let qr_url = qr_verification_url(&data.qr_token);
@@ -1903,7 +1900,7 @@ pub fn generate_accepted_students_xlsx(
         .set_align(FormatAlign::Center);
 
     let sheet1 = workbook.add_worksheet();
-    sheet1.set_name("Murid Resmi Diterima")?;
+    sheet1.set_name("Murid Diterima")?;
     let headers = [
         "No",
         "No. Pendaftaran",
@@ -1960,7 +1957,7 @@ pub fn generate_accepted_students_xlsx(
         "Kode",
         "Jurusan / Peminatan",
         "Kuota",
-        "Resmi Diterima",
+        "Diterima",
         "Daftar Ulang Sah",
         "Sisa Kuota",
     ];
@@ -2017,7 +2014,7 @@ pub fn generate_accepted_students_pdf(header: &AcceptedPdfHeader<'_>, rows: &[Ac
             };
 
             c.set_fill_rgb(1.0, 1.0, 1.0);
-            pdf_draw_text(c, f_bold, 13.5, text_x, 786.0, "DAFTAR MURID BARU RESMI DITERIMA");
+            pdf_draw_text(c, f_bold, 13.5, text_x, 786.0, "DAFTAR MURID BARU DITERIMA");
             pdf_draw_text(
                 c,
                 f_reg,
@@ -2036,7 +2033,7 @@ pub fn generate_accepted_students_pdf(header: &AcceptedPdfHeader<'_>, rows: &[Ac
                 text_x,
                 756.0,
                 &format!(
-                    "Total Resmi Diterima: {}  |  Daftar Ulang Sah: {}",
+                    "Total Diterima: {}  |  Daftar Ulang Sah: {}",
                     header.total_accepted, header.total_rereg_verified
                 ),
             );
@@ -2049,7 +2046,7 @@ pub fn generate_accepted_students_pdf(header: &AcceptedPdfHeader<'_>, rows: &[Ac
                 9.5,
                 margin_x,
                 805.0,
-                &format!("DAFTAR MURID RESMI DITERIMA — {} (Lanjutan)", header.school_name),
+                &format!("DAFTAR MURID DITERIMA — {} (Lanjutan)", header.school_name),
             );
             786.0
         }
@@ -2086,7 +2083,7 @@ pub fn generate_accepted_students_pdf(header: &AcceptedPdfHeader<'_>, rows: &[Ac
             9.0,
             margin_x + 8.0,
             y - 6.0,
-            "Belum ada murid baru resmi diterima yang sesuai filter saat ini.",
+            "Belum ada murid baru diterima yang sesuai filter saat ini.",
         );
     } else {
         for (idx, item) in rows.iter().enumerate() {
@@ -2152,7 +2149,7 @@ pub fn generate_accepted_students_pdf(header: &AcceptedPdfHeader<'_>, rows: &[Ac
             7.0,
             margin_x,
             15.0,
-            &format!("Dicetak resmi melalui Portal SPMB pada {}", header.generated_at),
+            &format!("Dicetak melalui Portal SPMB pada {}", header.generated_at),
         );
         let pg_lbl = format!("Halaman {} / {}", i + 1, total_pages);
         let pw = pdf_estimate_width(&pg_lbl, 7.0, false);

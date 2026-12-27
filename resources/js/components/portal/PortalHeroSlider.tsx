@@ -138,11 +138,11 @@ export function PortalHeroSlider({
         return [
             {
                 id: 0,
-                badge: activeYearName ? `SPMB TA ${activeYearName}` : 'Portal Resmi SPMB',
+                badge: activeYearName ? `SPMB TA ${activeYearName}` : 'Portal SPMB',
                 title: `Penerimaan Murid Baru ${schoolName}`,
                 subtitle: announcementEnabled
-                    ? 'Pantau informasi jadwal gelombang, daya tampung jurusan, persyaratan berkas, dan pengumuman seleksi secara resmi dan transparan.'
-                    : 'Pantau informasi jadwal gelombang, pilihan jurusan, persyaratan berkas, dan alur pendaftaran secara resmi dan transparan.',
+                    ? 'Pantau informasi jadwal gelombang, daya tampung jurusan, persyaratan berkas, dan pengumuman penerimaan secara transparan.'
+                    : 'Pantau informasi jadwal gelombang, pilihan jurusan, persyaratan berkas, dan alur pendaftaran secara praktis dan transparan.',
                 cta_primary_label: 'Daftar Sekarang',
                 cta_primary_url: '/daftar',
                 cta_secondary_label: announcementEnabled ? 'Cek Pengumuman' : 'Lihat Jadwal & Alur',

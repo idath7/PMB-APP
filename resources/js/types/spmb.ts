@@ -27,6 +27,15 @@ export interface AuthState {
     permissions: string[];
 }
 
+export interface AdmissionWorkflowConfig {
+    flow_mode: 'direct_accept' | 'auto_accept' | 'selection_ranking';
+    selection_module_enabled: boolean;
+    reregistration_module_enabled: boolean;
+    strict_quota_enforcement: boolean;
+    major_selection_enabled: boolean;
+    allow_accept_from_draft: boolean;
+}
+
 export interface SchoolSummary {
     app_name: string;
     school_name: string;
@@ -39,6 +48,7 @@ export interface SchoolSummary {
     date_format: string;
     use_24_hour_clock: boolean;
     payment_module_enabled: boolean;
+    admission_config?: AdmissionWorkflowConfig;
     openwa_enabled: boolean;
     default_theme_mode: ThemeMode;
     enforce_global_theme: boolean;

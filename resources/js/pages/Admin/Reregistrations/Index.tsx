@@ -17,7 +17,7 @@ interface ReregistrationRow {
     phone_wa: string | null;
     wave_name: string;
     track_name: string;
-    accepted_major_id: number;
+    accepted_major_id: number | null;
     accepted_major_code: string;
     accepted_major_name: string;
     status: string;
