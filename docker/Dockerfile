@@ -3,8 +3,8 @@
 # 100% Offline Runtime Assets (Vite bundle + local fonts + Indonesian lang baked)
 # ==============================================================================
 
-ARG NODE_IMAGE=node:22-bookworm-slim
-ARG RUST_IMAGE=rust:1.100-slim-bookworm
+ARG NODE_IMAGE=node:26-trixie-slim
+ARG RUST_IMAGE=rust:1-slim-trixie
 
 # Stage 1: Build offline frontend bundle (React + TypeScript + Tailwind + @fontsource)
 FROM ${NODE_IMAGE} AS frontend-builder
@@ -38,7 +38,7 @@ COPY resources/views ./resources/views
 RUN cargo build --release --locked
 
 # Stage 3: Minimal Linux runtime image (single Rust binary + offline assets + lang)
-FROM debian:bookworm-slim AS runtime
+FROM debian:trixie-slim AS runtime
 WORKDIR /app
 
 ARG SPMB_UID=1000
@@ -46,7 +46,7 @@ ARG SPMB_GID=1000
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
-    libssl3 \
+    libssl3t64 \
     tzdata \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid "${SPMB_GID}" spmb \

@@ -84,7 +84,7 @@ spmb.sekolah.sch.id {
 
 ## Mapping Folder Data Host (Bind Mount) & Kendali Penuh `docker/.env`
 
-Seluruh konfigurasi Docker (port, mapping folder host, UID/GID, tuning PostgreSQL 19, tuning Redis 7, dan env aplikasi) dikendalikan penuh dari file **`docker/.env`** (disalin dari **`docker/.env.example`**):
+Seluruh konfigurasi Docker (port, mapping folder host, UID/GID, tuning PostgreSQL 19, tuning Redis 8, dan env aplikasi) dikendalikan penuh dari file **`docker/.env`** (disalin dari **`docker/.env.example`**):
 
 - `SPMB_STORAGE_DIR` → `/app/storage` (`app`, `queue`, `scheduler`)
 - `SPMB_PG_DATA_DIR` → `/var/lib/postgresql` (`postgres` — standar resmi Docker PG 18/19+; cluster otomatis disimpan di `<SPMB_PG_DATA_DIR>/19/docker`, siap `pg_upgrade --link` ke PG 20+)

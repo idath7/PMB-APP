@@ -164,8 +164,29 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
         dockerfile.contains("GET /up"),
         "docker/Dockerfile HEALTHCHECK must probe /up"
     );
+    assert!(
+        dockerfile.contains("node:26-trixie-slim")
+            && dockerfile.contains("rust:1-slim-trixie")
+            && dockerfile.contains("debian:trixie-slim")
+            && dockerfile.contains("libssl3t64")
+            && !dockerfile.contains("bookworm")
+            && !dockerfile.contains("node:22")
+            && !dockerfile.contains("node:24"),
+        "docker/Dockerfile must stay on up-to-date Active LTS & Debian Trixie images (no oldstable/legacy versions)"
+    );
 
     let compose = std::fs::read_to_string("docker/docker-compose.yml")?;
+    assert!(
+        compose.contains("postgres:19-alpine")
+            && compose.contains("redis:8-alpine")
+            && !compose.contains("redis:7-alpine"),
+        "docker/docker-compose.yml must use up-to-date postgres:19-alpine and redis:8-alpine"
+    );
+    let ci_yml = std::fs::read_to_string(".github/workflows/ci.yml")?;
+    assert!(
+        ci_yml.contains("postgres:19-alpine") && ci_yml.contains("node-version: 26"),
+        ".github/workflows/ci.yml must stay aligned with PostgreSQL 19 and Node.js 26 Active LTS"
+    );
     assert!(
         std::path::Path::new("docker/.env.example").exists(),
         "docker/.env.example must exist as the dedicated Docker environment template"

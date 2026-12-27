@@ -2,6 +2,14 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.23.2] - 2026-12-28
+
+### Diubah
+- **Pembaruan Base Image Docker Produksi & CI ke Versi Terbaru / Active LTS:**
+  - Memperbarui `docker/Dockerfile` dari Debian 12 (`bookworm-slim`) & Node.js 22 ke **Node.js 26 Active LTS (`node:26-trixie-slim`)**, **Rust 1.x Stable terbaru (`rust:1-slim-trixie`)**, dan **Debian 13 Stable (`debian:trixie-slim`)** dengan paket **`libssl3t64`** (transisi `time64` Debian 13).
+  - Memperbarui layanan Redis di `docker/docker-compose.yml` dari `redis:7-alpine` ke **`redis:8-alpine`** (selaras bersama `postgres:19-alpine` terbaru berbasis Alpine 3.25).
+  - Menyelaraskan `.github/workflows/ci.yml` ke **Node.js 26 Active LTS** (`node-version: 26`), memperbarui dokumentasi Docker (`README.md`, `docker/.env.example`, `docker/REVERSE_PROXY_SSE.md`), serta menambah assertion anti-regresi versi base image di `tests/session_lastview_and_security.rs`.
+
 ## [1.23.1] - 2026-12-27
 
 ### Diperbaiki

@@ -182,7 +182,7 @@ services:
   # Pub/Sub real-time lintas container (spmb-queue -> spmb-app & multi-replika)
   # Tidak mengekspos port ke publik; hanya dapat diakses di jaringan internal Docker.
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     container_name: "${CONTAINER_PREFIX:-spmb}-redis"
     restart: "${DOCKER_RESTART_POLICY:-unless-stopped}"
     environment:

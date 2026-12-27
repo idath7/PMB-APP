@@ -1,12 +1,12 @@
 # Portal Web SPMB (`PMB-APP`)
 
-Aplikasi web **Sistem Penerimaan Murid Baru (SPMB)** full-stack yang dibangun dengan **Laravel for Rust** (`laravel-rust 0.5`), **Inertia v3 + React 19 + TypeScript + Tailwind CSS v4**, **PostgreSQL 19**, dan **Redis 7** (Pub/Sub notifikasi real-time).
+Aplikasi web **Sistem Penerimaan Murid Baru (SPMB)** full-stack yang dibangun dengan **Laravel for Rust** (`laravel-rust 0.5`), **Inertia v3 + React 19 + TypeScript + Tailwind CSS v4**, **PostgreSQL 19**, dan **Redis 8** (Pub/Sub notifikasi real-time).
 
 Dirancang khusus untuk kebutuhan sekolah & madrasah dengan fokus pada **aset 100% offline (tanpa CDN eksternal)**, alur pendaftaran ramah pengguna pedesaan, **mode gratis secara default (`Rp 0`)**, keamanan berlapis, dan deploy produksi Linux Docker yang terisolasi dari konflik port.
 
 ---
 
-## Fitur Utama (`v1.23.0`)
+## Fitur Utama (`v1.23.2`)
 
 - **Portal Publik & CMS Dinamis (`/`)**
   - Hero slider, banner informasi, alur & periode pendaftaran, program unggulan, linimasa tahapan, FAQ, widget bantuan WhatsApp, dan kustomisasi tipografi (8 font web lokal + unggah font kustom `.woff2`/`.ttf`).
@@ -39,7 +39,7 @@ Dirancang khusus untuk kebutuhan sekolah & madrasah dengan fokus pada **aset 100
 | Frontend | Inertia v3, React 19, TypeScript, Tailwind CSS v4, Chart.js, Lucide Icons |
 | Aset & Font | 100% lokal (8 paket `@fontsource/*`, tanpa CDN eksternal) |
 | Database | PostgreSQL 19+ (migrasi standar ramah upgrade PG 20+) |
-| Real-Time & Queue | SSE + Redis 7 Pub/Sub + Queue Worker + Scheduler |
+| Real-Time & Queue | SSE + Redis 8 Pub/Sub + Queue Worker + Scheduler |
 | Deploy Produksi | Multi-stage Linux Docker Compose + bind mount dinamis + isolasi port |
 
 ---
@@ -47,8 +47,8 @@ Dirancang khusus untuk kebutuhan sekolah & madrasah dengan fokus pada **aset 100
 ## Menjalankan Secara Lokal (Pengembangan)
 
 ### Prasyarat
-- Rust `>= 1.99` (disarankan `1.100+`)
-- Node.js `>= 22.18` (atau `24+`) & npm
+- Rust `>= 1.99` (disarankan stable terbaru `1.101+`)
+- Node.js **26 Active LTS** (minimum `>= 22.18` / `24.11+` / `26+`) & npm
 - PostgreSQL 19 (atau 18+)
 
 ### Langkah Cepat
