@@ -39,6 +39,9 @@ fn is_trackable_page_path(path: &str, is_admin: bool) -> bool {
     let lower = path.to_lowercase();
     if lower.ends_with(".pdf")
         || lower.ends_with(".xlsx")
+        || lower.ends_with(".sql.gz")
+        || lower.ends_with(".sql")
+        || lower.ends_with("/download")
         || lower.ends_with("/form-print")
         || lower.ends_with("/blank-form-print")
         || lower.starts_with("/formulir-kosong")

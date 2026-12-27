@@ -433,6 +433,47 @@ impl Default for NewApplicantWaConfig {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, db::Json)]
+pub struct DatabaseBackupConfig {
+    #[serde(default)]
+    pub auto_backup_enabled: bool,
+    #[serde(default = "default_backup_schedule_hour")]
+    pub schedule_hour: u8,
+    #[serde(default = "default_backup_retention_count")]
+    pub retention_count: u16,
+    #[serde(default = "default_backup_engine")]
+    pub preferred_engine: String,
+    #[serde(default)]
+    pub last_auto_backup_at: Option<String>,
+    #[serde(default)]
+    pub last_auto_backup_file: Option<String>,
+}
+
+fn default_backup_schedule_hour() -> u8 {
+    2
+}
+
+fn default_backup_retention_count() -> u16 {
+    14
+}
+
+fn default_backup_engine() -> String {
+    "native".to_owned()
+}
+
+impl Default for DatabaseBackupConfig {
+    fn default() -> Self {
+        Self {
+            auto_backup_enabled: false,
+            schedule_hour: default_backup_schedule_hour(),
+            retention_count: default_backup_retention_count(),
+            preferred_engine: default_backup_engine(),
+            last_auto_backup_at: None,
+            last_auto_backup_file: None,
+        }
+    }
+}
+
 #[model(table = "school_settings")]
 pub struct SchoolSetting {
     pub id: u64,
@@ -485,6 +526,8 @@ pub struct SchoolSetting {
     #[serde(skip)]
     pub print_form_config_json: Option<PrintFormConfig>,
     pub new_applicant_wa_config_json: Option<NewApplicantWaConfig>,
+    #[serde(skip)]
+    pub backup_config_json: Option<DatabaseBackupConfig>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -496,6 +539,16 @@ impl SchoolSetting {
 
     pub fn effective_new_applicant_wa_config(&self) -> NewApplicantWaConfig {
         self.new_applicant_wa_config_json.clone().unwrap_or_default()
+    }
+
+    pub fn effective_backup_config(&self) -> DatabaseBackupConfig {
+        let mut cfg = self.backup_config_json.clone().unwrap_or_default();
+        cfg.schedule_hour = cfg.schedule_hour.min(23);
+        cfg.retention_count = cfg.retention_count.clamp(3, 90);
+        if cfg.preferred_engine != "pg_dump" {
+            cfg.preferred_engine = "native".to_owned();
+        }
+        cfg
     }
 
     pub fn effective_print_form_config(&self) -> PrintFormConfig {

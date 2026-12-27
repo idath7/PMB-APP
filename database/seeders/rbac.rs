@@ -133,6 +133,12 @@ const PERMISSION_DEFS: &[(&str, &str, &str, &str)] = &[
         "Hapus & Bersihkan Log Audit Aktivitas",
         "Menghapus entri log audit satuan, terpilih, atau membersihkan riwayat lama.",
     ),
+    (
+        "backups.manage",
+        "Sistem & RBAC",
+        "Kelola Backup & Pemulihan Database",
+        "Membuat, mengunduh, menghapus, dan mengatur jadwal backup database (pemulihan/restore khusus Super Admin).",
+    ),
 ];
 
 const ROLE_DEFS: &[(&str, &str, &str, &[&str])] = &[
@@ -162,6 +168,7 @@ const ROLE_DEFS: &[(&str, &str, &str, &[&str])] = &[
             "settings.manage",
             "audit.view",
             "audit.delete",
+            "backups.manage",
         ],
     ),
     (

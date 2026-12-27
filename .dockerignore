@@ -17,3 +17,9 @@ docs
 !.env.example
 !**/.env.example
 *.log
+update.sh
+update-local.ps1
+update-local.bat
+start-local.ps1
+start-local.bat
+start-lan.bat

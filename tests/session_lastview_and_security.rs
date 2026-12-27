@@ -254,6 +254,36 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
             && docker_env_example.contains("QUEUE_WORK_CONCURRENCY="),
         "docker/.env.example must expose real runtime tuning knobs read by laravel-rust"
     );
+    assert!(
+        compose.matches(":/app/storage/app/private/backups").count() == 3,
+        "docker/docker-compose.yml must mount SPMB_BACKUPS_DIR on app, queue, and scheduler"
+    );
+
+    // Verify cross-OS terminal updaters (Linux update.sh + Windows update-local.ps1/.bat)
+    let update_sh = std::fs::read_to_string("update.sh")?;
+    assert!(
+        !update_sh.contains('\r'),
+        "update.sh must use pure LF line endings (no CRLF)"
+    );
+    assert!(
+        update_sh.contains("git pull --ff-only")
+            && update_sh.contains("read_docker_env_var")
+            && update_sh.contains("classify_changes_from_list")
+            && !update_sh.contains("source \"$DOCKER_ENV_FILE\"")
+            && !update_sh.contains("source docker/.env"),
+        "update.sh must use safe ff-only pull, safe env reader, and smart classifier"
+    );
+    let update_ps1 = std::fs::read_to_string("update-local.ps1")?;
+    assert!(
+        update_ps1.contains("git pull --ff-only") && update_ps1.contains("Ensure-SpmbBinaryUnlocked"),
+        "update-local.ps1 must safely check running spmb.exe and use ff-only pull"
+    );
+    assert!(std::path::Path::new("update-local.bat").exists());
+    let gitattributes = std::fs::read_to_string(".gitattributes")?;
+    assert!(
+        gitattributes.contains("*.sh text eol=lf"),
+        ".gitattributes must enforce LF line endings for shell scripts"
+    );
 
     let dockerignore = std::fs::read_to_string(".dockerignore")?;
     assert!(

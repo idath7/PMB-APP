@@ -46,6 +46,7 @@ services:
       - "${APP_BIND_HOST:-0.0.0.0}:${APP_PORT:?Atur APP_PORT di docker/.env atau CLI sesuai port kosong di server}:${CONTAINER_PORT:-8080}"
     volumes:
       - "${SPMB_STORAGE_DIR:?Atur SPMB_STORAGE_DIR di docker/.env}:/app/storage"
+      - "${SPMB_BACKUPS_DIR:?Atur SPMB_BACKUPS_DIR di docker/.env}:/app/storage/app/private/backups"
     depends_on:
       postgres:
         condition: service_healthy
@@ -86,6 +87,7 @@ services:
       QUEUE_WORK_SLEEP: "${QUEUE_WORK_SLEEP:-3}"
     volumes:
       - "${SPMB_STORAGE_DIR:?Atur SPMB_STORAGE_DIR di docker/.env}:/app/storage"
+      - "${SPMB_BACKUPS_DIR:?Atur SPMB_BACKUPS_DIR di docker/.env}:/app/storage/app/private/backups"
     depends_on:
       postgres:
         condition: service_healthy
@@ -124,6 +126,7 @@ services:
       REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
     volumes:
       - "${SPMB_STORAGE_DIR:?Atur SPMB_STORAGE_DIR di docker/.env}:/app/storage"
+      - "${SPMB_BACKUPS_DIR:?Atur SPMB_BACKUPS_DIR di docker/.env}:/app/storage/app/private/backups"
     depends_on:
       postgres:
         condition: service_healthy

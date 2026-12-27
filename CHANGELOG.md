@@ -2,6 +2,22 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.23.0] - 2026-12-27
+
+### Ditambahkan
+- **Terminal Updater Interaktif Lintas OS (`update.sh`, `update-local.ps1`, `update-local.bat`):**
+  - Menambahkan skrip `./update.sh` (Linux Docker Production, LF, executable) dengan menu interaktif dan flag CLI (`--smart`, `--pull-only`, `--apply-env`, `--rebuild`, `--rebuild-no-cache`, `--backup`, `--rollback`, `--status`):
+    - **Smart Update:** deteksi perubahan file Git (`DOCS_ONLY` tanpa restart, `COMPOSE_ONLY` `up -d`, `REBUILD_APP` `up -d --build`), parser `docker/.env` aman tanpa `source`/`eval`, guard working tree kotor (stash sementara / batal), backup PostgreSQL otomatis `pg_dump` (`.sql.gz`, rotasi 10 berkas terbaru) sebelum migrasi baru, validasi `docker compose config`, dan verifikasi healthcheck `/up`.
+    - **Hanya Pull**, **Terapkan `docker/.env`**, **Full Rebuild & Migrasi**, **Backup Manual**, **Rollback Aman** (dengan konfirmasi `ROLLBACK` & petunjuk restore DB), serta **Diagnostik Stack**.
+  - Menambahkan `update-local.ps1` & `update-local.bat` (Windows Lokal / FlyEnv) dengan Smart Update lokal (`npm ci` / `npm run build` / `cargo build` / `spmb.exe migrate`) dan guard proses `spmb.exe` aktif.
+  - Memperbarui `.gitattributes` (`*.sh text eol=lf`, `*.bat text eol=crlf`) dan `.dockerignore` (mengecualikan skrip host dari build context Docker).
+- **Fitur Backup & Pemulihan Database di Panel Admin (`/admin/backups`):**
+  - Migrasi `2026_12_27_000300_add_database_backups_support.rs` menambahkan kolom `school_settings.backup_config_json` (`JSONB`) serta permission granular `backups.manage` (default aktif hanya untuk `super_admin`).
+  - Mesin backup/restore hibrida tanpa dependensi baru (`src/actions/db_backup.rs`, memanfaatkan `flate2` `zlib-rs` yang sudah ada di `Cargo.lock`): mesin **Native Rust SQL Dump** (`.sql.gz` konsisten transaksi `REPEATABLE READ`, urutan topologi FK, reset sequence otomatis — 100% bisa di-restore via Web & `psql` pada PG 18/19/20+) plus deteksi opsional `pg_dump`/`psql` versi cocok.
+  - Halaman Admin Adminty **Backup Database** (`Admin/Backups/Index.tsx`) dengan 4 kartu KPI, buat backup manual + catatan, pengaturan jadwal backup harian otomatis + retensi (`spmb db:backup-scheduled` setiap jam via `schedule:work` & `spmb db:backup` CLI), unduh arsip, hapus arsip, serta **Restore Web khusus Super Admin** dengan konfirmasi ketik `"RESTORE DATABASE"`, backup darurat otomatis `spmb-prerestore-*.sql.gz`, dan eksekusi transaksi atomik.
+  - Menyatukan bind mount `${SPMB_BACKUPS_DIR}:/app/storage/app/private/backups` pada container `app`, `queue`, dan `scheduler` di `docker/docker-compose.yml` agar arsip dari `./update.sh` dan Panel Admin tampil terpadu.
+  - Menambahkan tes `tests/v123_database_backups.rs` dan memperluas `tests/session_lastview_and_security.rs`.
+
 ## [1.22.0] - 2026-12-27
 
 ### Ditambahkan

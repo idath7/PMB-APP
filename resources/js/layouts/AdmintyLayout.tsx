@@ -7,6 +7,7 @@ import {
     ChevronDown,
     ClipboardList,
     CreditCard,
+    Database,
     FileSpreadsheet,
     Globe,
     GraduationCap,
@@ -254,6 +255,12 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
                                 : String(notifBell.unreadCount)
                             : undefined,
                     badgeClass: 'bg-[#fe5d70]',
+                },
+                {
+                    label: 'Backup Database',
+                    href: '/admin/backups',
+                    icon: <Database className="h-4 w-4" strokeWidth={1.75} />,
+                    permission: 'backups.manage',
                 },
                 {
                     label: 'Riwayat Aktivitas',

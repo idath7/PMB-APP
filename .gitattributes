@@ -4,3 +4,5 @@
 *.html diff=html
 *.md diff=markdown
 *.rs diff=rust
+*.sh text eol=lf
+*.bat text eol=crlf

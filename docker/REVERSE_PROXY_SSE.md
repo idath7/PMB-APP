@@ -89,7 +89,7 @@ Seluruh konfigurasi Docker (port, mapping folder host, UID/GID, tuning PostgreSQ
 - `SPMB_STORAGE_DIR` → `/app/storage` (`app`, `queue`, `scheduler`)
 - `SPMB_PG_DATA_DIR` → `/var/lib/postgresql` (`postgres` — standar resmi Docker PG 18/19+; cluster otomatis disimpan di `<SPMB_PG_DATA_DIR>/19/docker`, siap `pg_upgrade --link` ke PG 20+)
 - `SPMB_REDIS_DATA_DIR` → `/data` (`redis`)
-- `SPMB_BACKUPS_DIR` → `/backups` (`postgres`)
+- `SPMB_BACKUPS_DIR` → `/backups` (`postgres`) **dan** `/app/storage/app/private/backups` (`app`, `queue`, `scheduler`) sehingga arsip dari `./update.sh` dan Panel Admin `/admin/backups` berbagi satu folder host terpusat
 
 Langkah deploy pertama kali di Linux:
 
@@ -100,7 +100,7 @@ nano docker/.env
 
 set -a && source docker/.env && set +a
 mkdir -p "$SPMB_STORAGE_DIR" "$SPMB_PG_DATA_DIR" "$SPMB_REDIS_DATA_DIR" "$SPMB_BACKUPS_DIR"
-chown -R "${SPMB_UID:-1000}:${SPMB_GID:-1000}" "$SPMB_STORAGE_DIR"
+chown -R "${SPMB_UID:-1000}:${SPMB_GID:-1000}" "$SPMB_STORAGE_DIR" "$SPMB_BACKUPS_DIR"
 
 docker compose -f docker/docker-compose.yml up -d --build
 docker compose -f docker/docker-compose.yml exec app spmb migrate --force

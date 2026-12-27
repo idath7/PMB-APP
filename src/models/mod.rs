@@ -28,7 +28,8 @@ pub use rbac::{Permission, Role, RolePermission, UserRole};
 pub use registration::{Invoice, ParentsInfo, Payment, Registration, RegistrationDocument, RegistrationMajorChoice};
 pub use selection::{RegistrationScore, Reregistration, SelectionResult, SelectionRun};
 pub use settings::{
-    AuditLog, FormConfig, NewApplicantWaConfig, PrintFormConfig, PrintFormConfigView, SchoolSetting, UserPreference,
+    AuditLog, DatabaseBackupConfig, FormConfig, NewApplicantWaConfig, PrintFormConfig, PrintFormConfigView,
+    SchoolSetting, UserPreference,
 };
 pub use spmb::{
     AcademicYear, AdmissionTrack, AdmissionWave, Major, TrackDocumentRequirement, TrackMajorQuota,

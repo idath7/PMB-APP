@@ -485,6 +485,19 @@ pub fn routes(route: &mut Router) {
                 route.post("/audit-logs/purge", admin::audit_logs::purge);
                 route.delete("/audit-logs/{audit_log}", admin::audit_logs::destroy);
             });
+
+            route.middleware(require_permission("backups.manage")).group(|route| {
+                route.get("/backups", admin::backups::index);
+                route
+                    .post("/backups", admin::backups::store)
+                    .middleware(Throttle::per_minute(10));
+                route.put("/backups/schedule", admin::backups::update_schedule);
+                route.get("/backups/{filename}/download", admin::backups::download);
+                route
+                    .post("/backups/{filename}/restore", admin::backups::restore)
+                    .middleware(Throttle::per_minute(5));
+                route.delete("/backups/{filename}", admin::backups::destroy);
+            });
         });
 
     route.fallback(async || laravel::abort(404));

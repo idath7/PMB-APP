@@ -2,6 +2,7 @@ pub mod academic_years;
 pub mod admins;
 pub mod admission_waves;
 pub mod audit_logs;
+pub mod backups;
 pub mod dashboard;
 pub mod form_fields;
 pub mod majors;

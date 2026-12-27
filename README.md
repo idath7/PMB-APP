@@ -6,7 +6,7 @@ Dirancang khusus untuk kebutuhan sekolah & madrasah dengan fokus pada **aset 100
 
 ---
 
-## Fitur Utama (`v1.22.0`)
+## Fitur Utama (`v1.23.0`)
 
 - **Portal Publik & CMS Dinamis (`/`)**
   - Hero slider, banner informasi, alur & periode pendaftaran, program unggulan, linimasa tahapan, FAQ, widget bantuan WhatsApp, dan kustomisasi tipografi (8 font web lokal + unggah font kustom `.woff2`/`.ttf`).
@@ -19,6 +19,7 @@ Dirancang khusus untuk kebutuhan sekolah & madrasah dengan fokus pada **aset 100
 - **Panel Administrasi Panitia (`/panitia/auth`, `/admin`)**
   - Login terisolasi penuh dari jalur pendaftar (dukungan Username/Email/NIP + Sandi, OTP WhatsApp, lupa sandi, wajib ganti sandi awal).
   - **Multi-Admin & RBAC Granular** lengkap dengan pembatasan jurusan (`scoped_major_id`) dan catatan **`audit_logs`** (dengan filter otomatis, pagination kustom, dan izin hapus log terpisah).
+  - **Backup & Pemulihan Database (`/admin/backups`):** buat backup manual `.sql.gz`, unduh, hapus, jadwal backup harian otomatis + retensi, sinkron dengan folder `$SPMB_BACKUPS_DIR`, serta fitur **Restore dari Panel Web khusus Super Admin** dengan backup darurat pra-restore otomatis & transaksi atomik.
   - Master Tahun Ajaran & Gelombang, Jurusan, Jalur Seleksi, matriks kuota & bobot nilai, verifikasi berkas, simulasi perangkingan, finalisasi kelulusan, daftar ulang, ekspor PDF/Excel.
   - **Lonceng Notifikasi Real-Time** berbasis Server-Sent Events (SSE) + Redis Pub/Sub lintas container (dengan fallback polling otomatis).
   - Integrasi **OpenWA hybrid** (LAN maupun domain publik HTTPS) asinkron lewat Queue beserta notifikasi pendaftar baru (nomor khusus & grup WA).
@@ -92,13 +93,17 @@ nano docker/.env
 
 set -a && source docker/.env && set +a
 mkdir -p "$SPMB_STORAGE_DIR" "$SPMB_PG_DATA_DIR" "$SPMB_REDIS_DATA_DIR" "$SPMB_BACKUPS_DIR"
-chown -R "${SPMB_UID:-1000}:${SPMB_GID:-1000}" "$SPMB_STORAGE_DIR"
+chown -R "${SPMB_UID:-1000}:${SPMB_GID:-1000}" "$SPMB_STORAGE_DIR" "$SPMB_BACKUPS_DIR"
 
 docker compose -f docker/docker-compose.yml config
 docker compose -f docker/docker-compose.yml up -d --build
 docker compose -f docker/docker-compose.yml exec app spmb migrate --force
 docker compose -f docker/docker-compose.yml exec app spmb db:seed --force
 ```
+
+### Terminal Updater Interaktif (Smart Update, Hanya Pull, Backup & Rollback)
+- **Server Produksi Linux Docker:** jalankan `./update.sh` (menu interaktif) atau langsung `./update.sh --smart`, `./update.sh --pull-only`, `./update.sh --apply-env`, `./update.sh --backup`, `./update.sh --rollback`, `./update.sh --status`. Saat Smart Update mendeteksi migrasi baru, backup PostgreSQL `.sql.gz` dibuat otomatis ke `$SPMB_BACKUPS_DIR` sebelum `migrate --force`.
+- **Windows Lokal / FlyEnv:** jalankan `.\update-local.ps1` atau double-click `update-local.bat` (mendukung `-Smart`, `-PullOnly`, `-Rebuild`, `-MigrateOnly`, `-Status`).
 
 Panduan reverse proxy **Nginx**, **Nginx Proxy Manager (NPM)**, **Caddy**, SSE real-time, serta integrasi API ekosistem mandiri tersedia di [`docker/REVERSE_PROXY_SSE.md`](docker/REVERSE_PROXY_SSE.md).
 
