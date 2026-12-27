@@ -1212,10 +1212,10 @@ pub async fn destroy_slide(
 
     portal_slide.delete().await?;
 
-    if let Some(old) = old_path {
-        if !is_media_path_shared(&old, Some(id)).await? {
-            let _ = storage::disk("local")?.delete(&old).await;
-        }
+    if let Some(old) = old_path
+        && !is_media_path_shared(&old, Some(id)).await?
+    {
+        let _ = storage::disk("local")?.delete(&old).await;
     }
 
     let _ = rbac::record_audit(
@@ -1258,10 +1258,10 @@ pub async fn upload_slide_image(
     })
     .await?;
 
-    if let Some(old) = old_path {
-        if !is_media_path_shared(&old, Some(slide_id)).await? {
-            let _ = disk.delete(&old).await;
-        }
+    if let Some(old) = old_path
+        && !is_media_path_shared(&old, Some(slide_id)).await?
+    {
+        let _ = disk.delete(&old).await;
     }
 
     let _ = rbac::record_audit(
@@ -1291,10 +1291,10 @@ pub async fn delete_slide_image(
 
     update!(portal_slide { image_path: None }).await?;
 
-    if let Some(old) = old_path {
-        if !is_media_path_shared(&old, Some(slide_id)).await? {
-            let _ = storage::disk("local")?.delete(&old).await;
-        }
+    if let Some(old) = old_path
+        && !is_media_path_shared(&old, Some(slide_id)).await?
+    {
+        let _ = storage::disk("local")?.delete(&old).await;
     }
 
     let _ = rbac::record_audit(
@@ -1545,10 +1545,10 @@ pub async fn upload_banner(
     })
     .await?;
 
-    if let Some(old) = old_path {
-        if !is_media_path_shared(&old, None).await? {
-            let _ = disk.delete(&old).await;
-        }
+    if let Some(old) = old_path
+        && !is_media_path_shared(&old, None).await?
+    {
+        let _ = disk.delete(&old).await;
     }
 
     let _ = rbac::record_audit(
@@ -1574,10 +1574,10 @@ pub async fn delete_banner(Authenticated(actor): Authenticated<User>, request: R
 
     update!(content { hero_banner_path: None }).await?;
 
-    if let Some(old) = old_path {
-        if !is_media_path_shared(&old, None).await? {
-            let _ = storage::disk("local")?.delete(&old).await;
-        }
+    if let Some(old) = old_path
+        && !is_media_path_shared(&old, None).await?
+    {
+        let _ = storage::disk("local")?.delete(&old).await;
     }
 
     let _ = rbac::record_audit(

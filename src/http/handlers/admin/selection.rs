@@ -361,10 +361,10 @@ pub async fn verify_reregistration(
 ) -> laravel::Result<Redirect> {
     let (form, request) = input.into_parts();
 
-    if let Some(scoped) = rbac::user_scoped_major_ids(&user).await? {
-        if !scoped.contains(&reregistration.accepted_major_id) {
-            laravel::abort!(404);
-        }
+    if let Some(scoped) = rbac::user_scoped_major_ids(&user).await?
+        && !scoped.contains(&reregistration.accepted_major_id)
+    {
+        laravel::abort!(404);
     }
 
     let mut registration = Registration::find_or_fail(reregistration.registration_id).await?;

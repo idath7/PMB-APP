@@ -210,10 +210,10 @@ pub async fn store(
             Ok(v) => v,
             Err(msg) => invalid!(previous_school_npsn => msg),
         };
-    if let Some(yr) = form.graduation_year {
-        if !(1990..=2100).contains(&yr) {
-            invalid!(graduation_year => "Tahun lulus harus berupa 4 digit tahun yang valid.");
-        }
+    if let Some(yr) = form.graduation_year
+        && !(1990..=2100).contains(&yr)
+    {
+        invalid!(graduation_year => "Tahun lulus harus berupa 4 digit tahun yang valid.");
     }
     let clean_father_phone = match digits::normalize_optional_wa_phone(form.father_phone.as_deref(), "Nomor HP Ayah") {
         Ok(v) => v,
@@ -472,22 +472,22 @@ pub async fn store(
     )
     .await;
 
-    if form.send_whatsapp {
-        if let Some(ref phone) = registration.phone_wa {
-            let _ = jobs::queue_template_if_enabled(
-                "registration_submitted",
-                phone,
-                &registration.full_name,
-                Some(registration.id),
-                &[
-                    ("name", &registration.full_name),
-                    ("school_name", &school.school_name),
-                    ("registration_number", &reg_number),
-                ],
-                "Halo {{name}}, formulir SPMB Anda di {{school_name}} diterima dengan nomor {{registration_number}}.",
-            )
-            .await;
-        }
+    if form.send_whatsapp
+        && let Some(ref phone) = registration.phone_wa
+    {
+        let _ = jobs::queue_template_if_enabled(
+            "registration_submitted",
+            phone,
+            &registration.full_name,
+            Some(registration.id),
+            &[
+                ("name", &registration.full_name),
+                ("school_name", &school.school_name),
+                ("registration_number", &reg_number),
+            ],
+            "Halo {{name}}, formulir SPMB Anda di {{school_name}} diterima dengan nomor {{registration_number}}.",
+        )
+        .await;
     }
 
     let _ = in_app_notifications::notify_admins(in_app_notifications::AdminNotificationInput {

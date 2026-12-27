@@ -250,7 +250,7 @@ async fn print_form_kop_logo_customization_filled_blank_pdf_and_rbac_scoping(app
     blank_pdf.assert_ok();
     assert_eq!(blank_pdf.header("content-type"), Some("application/pdf"));
     assert!(blank_pdf.bytes().starts_with(b"%PDF-"));
-    let blank_pdf_text = String::from_utf8_lossy(&blank_pdf.bytes()).into_owned();
+    let blank_pdf_text = String::from_utf8_lossy(blank_pdf.bytes()).into_owned();
     assert!(
         !blank_pdf_text.contains("FORMULIR KOSONG"),
         "Printed PDF must not display the label FORMULIR KOSONG"
@@ -359,7 +359,7 @@ async fn print_form_kop_logo_customization_filled_blank_pdf_and_rbac_scoping(app
     }
     let multi_pdf = app.get("/admin/form-fields/blank-form.pdf").acting_as(&admin).await;
     multi_pdf.assert_ok();
-    let pdf_str = String::from_utf8_lossy(&multi_pdf.bytes()).into_owned();
+    let pdf_str = String::from_utf8_lossy(multi_pdf.bytes()).into_owned();
     assert!(
         pdf_str.contains("/Count 2") || pdf_str.contains("/Count 3"),
         "Expected multi-page PDF when 90 extra custom fields are active"

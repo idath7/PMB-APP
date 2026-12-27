@@ -90,10 +90,9 @@ pub fn sanitize_allowed_origin(raw: &str) -> Option<String> {
 
     let (scheme, rest) = if let Some(r) = trimmed.strip_prefix("https://") {
         ("https://", r)
-    } else if let Some(r) = trimmed.strip_prefix("http://") {
-        ("http://", r)
     } else {
-        return None;
+        let r = trimmed.strip_prefix("http://")?;
+        ("http://", r)
     };
 
     if rest.is_empty()

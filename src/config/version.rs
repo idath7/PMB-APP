@@ -38,13 +38,12 @@ pub fn changelog_releases() -> Vec<ChangelogRelease> {
                     items: Vec::new(),
                 });
             }
-        } else if let Some(item_text) = line.strip_prefix("- ") {
-            if let Some(current) = releases.last_mut() {
-                if let Some(sec) = current.sections.last_mut() {
-                    let clean = item_text.replace("**", "").replace('`', "");
-                    sec.items.push(clean);
-                }
-            }
+        } else if let Some(item_text) = line.strip_prefix("- ")
+            && let Some(current) = releases.last_mut()
+            && let Some(sec) = current.sections.last_mut()
+        {
+            let clean = item_text.replace("**", "").replace('`', "");
+            sec.items.push(clean);
         }
     }
 

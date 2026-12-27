@@ -12,7 +12,7 @@ async fn portal_v15_customization_typography_navbar_timeline_and_helpdesk(app: A
     // 1. Reject unsafe social link (javascript:)
     app.put("/admin/portal-manager")
         .acting_as(&admin)
-        .json(&json!({
+        .json(json!({
             "announcement_banner_enabled": false,
             "show_stats_strip": true,
             "show_waves_section": true,
@@ -33,7 +33,7 @@ async fn portal_v15_customization_typography_navbar_timeline_and_helpdesk(app: A
     // 2. Save full v1.5 customization (Plus Jakarta Sans, solid stats, hide quota capacity, 2-layer navbar, timeline, helpdesk)
     app.put("/admin/portal-manager")
         .acting_as(&admin)
-        .json(&json!({
+        .json(json!({
             "announcement_banner_enabled": false,
             "show_stats_strip": true,
             "show_waves_section": true,

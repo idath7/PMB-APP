@@ -25,10 +25,9 @@ fn origin_from_url(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     let (scheme, rest) = if let Some(r) = trimmed.strip_prefix("https://") {
         ("https://", r)
-    } else if let Some(r) = trimmed.strip_prefix("http://") {
-        ("http://", r)
     } else {
-        return None;
+        let r = trimmed.strip_prefix("http://")?;
+        ("http://", r)
     };
     let authority = rest.split(['/', '?', '#']).next()?;
     if authority.is_empty() || authority.contains('@') {
@@ -144,16 +143,33 @@ pub fn default_portal_description(school: &SchoolSetting, portal: &PortalContent
     )
 }
 
+struct BaseHeadSpec<'a> {
+    origin: &'a str,
+    canonical_path: &'a str,
+    title: &'a str,
+    description: &'a str,
+    exact_title: bool,
+}
+
+pub struct SubpageHeadSpec<'a> {
+    pub canonical_path: &'a str,
+    pub page_title: &'a str,
+    pub description: &'a str,
+    pub force_noindex: bool,
+    pub follow_links: bool,
+}
+
 fn build_base_head(
-    origin: &str,
-    canonical_path: &str,
-    title: &str,
-    description: &str,
+    spec: &BaseHeadSpec<'_>,
     school: &SchoolSetting,
     portal: &PortalContent,
     first_slide: Option<&PortalSlide>,
-    exact_title: bool,
 ) -> Head {
+    let origin = spec.origin;
+    let canonical_path = spec.canonical_path;
+    let title = spec.title;
+    let description = spec.description;
+    let exact_title = spec.exact_title;
     let seo = portal.effective_seo_config();
     let canonical_url = format!("{origin}{canonical_path}");
     let site_name = if school.app_name.trim().is_empty() {
@@ -274,7 +290,18 @@ pub fn apply_welcome_head(
     let title = default_portal_title(school, &seo);
     let description = default_portal_description(school, portal, &seo);
 
-    let mut head = build_base_head(&origin, "/", &title, &description, school, portal, first_slide, true);
+    let mut head = build_base_head(
+        &BaseHeadSpec {
+            origin: &origin,
+            canonical_path: "/",
+            title: &title,
+            description: &description,
+            exact_title: true,
+        },
+        school,
+        portal,
+        first_slide,
+    );
 
     if !seo.allow_indexing {
         head = head.hidden_from_robots();
@@ -345,28 +372,26 @@ pub fn apply_subpage_head(
     school: &SchoolSetting,
     portal: &PortalContent,
     first_slide: Option<&PortalSlide>,
-    canonical_path: &str,
-    page_title: &str,
-    description: &str,
-    force_noindex: bool,
-    follow_links: bool,
+    spec: &SubpageHeadSpec<'_>,
 ) {
     let seo = portal.effective_seo_config();
     let origin = resolve_public_origin(request, &seo);
 
     let mut head = build_base_head(
-        &origin,
-        canonical_path,
-        page_title,
-        description,
+        &BaseHeadSpec {
+            origin: &origin,
+            canonical_path: spec.canonical_path,
+            title: spec.page_title,
+            description: spec.description,
+            exact_title: false,
+        },
         school,
         portal,
         first_slide,
-        false,
     );
 
-    if force_noindex || !seo.allow_indexing {
-        let directives = if follow_links && seo.allow_indexing {
+    if spec.force_noindex || !seo.allow_indexing {
+        let directives = if spec.follow_links && seo.allow_indexing {
             [Robots::NoIndex, Robots::Follow]
         } else {
             [Robots::NoIndex, Robots::NoFollow]

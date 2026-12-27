@@ -261,11 +261,11 @@ pub async fn run_wave_selection(
         for (idx, cand) in candidates.iter().enumerate() {
             if let Some(first) = cand.choices.first() {
                 let key = (track.id, first.major_id);
-                if let Some(rem) = remaining_quota.get_mut(&key) {
-                    if *rem > 0 {
-                        *rem -= 1;
-                        assigned[idx] = Some((first.major_id, first.priority));
-                    }
+                if let Some(rem) = remaining_quota.get_mut(&key)
+                    && *rem > 0
+                {
+                    *rem -= 1;
+                    assigned[idx] = Some((first.major_id, first.priority));
                 }
             }
         }
@@ -278,12 +278,12 @@ pub async fn run_wave_selection(
                 }
                 for choice in cand.choices.iter().skip(1) {
                     let key = (track.id, choice.major_id);
-                    if let Some(rem) = remaining_quota.get_mut(&key) {
-                        if *rem > 0 {
-                            *rem -= 1;
-                            assigned[idx] = Some((choice.major_id, choice.priority));
-                            break;
-                        }
+                    if let Some(rem) = remaining_quota.get_mut(&key)
+                        && *rem > 0
+                    {
+                        *rem -= 1;
+                        assigned[idx] = Some((choice.major_id, choice.priority));
+                        break;
                     }
                 }
             }

@@ -25,7 +25,7 @@ async fn portal_spotlight_and_featured_programs_render_defaults_and_update(app: 
     // 2. Admin updates spotlight steps, notes, periods, and featured programs
     app.put("/admin/portal-manager")
         .acting_as(&admin)
-        .json(&json!({
+        .json(json!({
             "announcement_banner_enabled": false,
             "show_stats_strip": true,
             "show_waves_section": true,

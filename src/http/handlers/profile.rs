@@ -221,10 +221,10 @@ async fn save_cropped_avatar(user: &mut User, file: &UploadedFile, actor_ip: Opt
     })
     .await?;
 
-    if let Some(prev) = old_path.filter(|p| !p.trim().is_empty() && p != &new_path) {
-        if disk.exists(&prev).await.unwrap_or(false) {
-            let _ = disk.delete(&prev).await;
-        }
+    if let Some(prev) = old_path.filter(|p| !p.trim().is_empty() && p != &new_path)
+        && disk.exists(&prev).await.unwrap_or(false)
+    {
+        let _ = disk.delete(&prev).await;
     }
 
     let _ = rbac::record_audit(
@@ -246,12 +246,11 @@ async fn remove_avatar(user: &mut User, actor_ip: Option<String>) -> laravel::Re
     let old_path = user.avatar_path.clone();
     update!(user { avatar_path: None }).await?;
 
-    if let Some(prev) = old_path.filter(|p| !p.trim().is_empty()) {
-        if let Ok(disk) = storage::disk("local") {
-            if disk.exists(&prev).await.unwrap_or(false) {
-                let _ = disk.delete(&prev).await;
-            }
-        }
+    if let Some(prev) = old_path.filter(|p| !p.trim().is_empty())
+        && let Ok(disk) = storage::disk("local")
+        && disk.exists(&prev).await.unwrap_or(false)
+    {
+        let _ = disk.delete(&prev).await;
     }
 
     let _ = rbac::record_audit(
@@ -639,20 +638,20 @@ pub async fn update_applicant(
     .await?;
 
     // Keep latest editable draft registration synchronized with updated profile biodata
-    if let Some(mut reg) = latest_reg {
-        if reg.status == "draft" || reg.status == "revision_required" {
-            let _ = update!(reg {
-                full_name: clean_name,
-                phone_wa: clean_phone,
-                previous_school_name: clean_school,
-                nisn: next_nisn,
-                birth_place: clean_birth_place,
-                birth_date: clean_birth_date,
-                gender: clean_gender,
-                address_full: clean_address,
-            })
-            .await;
-        }
+    if let Some(mut reg) = latest_reg
+        && (reg.status == "draft" || reg.status == "revision_required")
+    {
+        let _ = update!(reg {
+            full_name: clean_name,
+            phone_wa: clean_phone,
+            previous_school_name: clean_school,
+            nisn: next_nisn,
+            birth_place: clean_birth_place,
+            birth_date: clean_birth_date,
+            gender: clean_gender,
+            address_full: clean_address,
+        })
+        .await;
     }
 
     let _ = rbac::record_audit(

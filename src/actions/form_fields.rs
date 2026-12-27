@@ -214,13 +214,14 @@ pub fn validate_custom_fields(fields: &[FormField], submitted: Option<&Value>) -
                     }
                     continue;
                 }
-                if let Some(ref opts) = field.options_json {
-                    if !opts.0.is_empty() && !opts.0.iter().any(|o| o.value == text) {
-                        return Err((
-                            field.field_key.clone(),
-                            format!("Pilihan untuk '{}' tidak valid.", field.label),
-                        ));
-                    }
+                if let Some(ref opts) = field.options_json
+                    && !opts.0.is_empty()
+                    && !opts.0.iter().any(|o| o.value == text)
+                {
+                    return Err((
+                        field.field_key.clone(),
+                        format!("Pilihan untuk '{}' tidak valid.", field.label),
+                    ));
                 }
                 clean.insert(field.field_key.clone(), Value::String(text));
             }

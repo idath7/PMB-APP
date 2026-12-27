@@ -48,7 +48,7 @@ async fn regional_indonesian_datetime_and_settings_update_work_end_to_end(app: A
     // Update settings via HTTP & confirm shared Inertia props reflect regional config + app_name
     app.put("/admin/settings")
         .acting_as(&admin)
-        .json(&json!({
+        .json(json!({
             "app_name": "SPMB Digital Nusantara",
             "school_name": "SMK Negeri 1 Nusantara",
             "npsn": "20109999",
@@ -158,7 +158,7 @@ async fn form_builder_and_manual_committee_registration_enforce_custom_fields_an
     // 1. Admin creates a required custom select field via Form Builder
     app.post("/admin/form-fields")
         .acting_as(&admin)
-        .json(&json!({
+        .json(json!({
             "section": "tambahan",
             "field_key": "ukuran_seragam",
             "label": "Ukuran Seragam Olahraga",
@@ -184,7 +184,7 @@ async fn form_builder_and_manual_committee_registration_enforce_custom_fields_an
     // 2. Manual submission missing required custom field is rejected
     app.post("/admin/registrations")
         .acting_as(&admin)
-        .json(&json!({
+        .json(json!({
             "wave_id": wave.id,
             "track_id": track.id,
             "major_ids": [major_a.id],
@@ -213,7 +213,7 @@ async fn form_builder_and_manual_committee_registration_enforce_custom_fields_an
     let res = app
         .post("/admin/registrations")
         .acting_as(&admin)
-        .json(&json!({
+        .json(json!({
             "wave_id": wave.id,
             "track_id": track.id,
             "major_ids": [major_a.id],
@@ -278,7 +278,7 @@ async fn form_builder_and_manual_committee_registration_enforce_custom_fields_an
 
     app.post("/admin/registrations")
         .acting_as(&op_user)
-        .json(&json!({
+        .json(json!({
             "wave_id": wave.id,
             "track_id": track.id,
             "major_ids": [major_b.id],
@@ -312,7 +312,7 @@ async fn portal_cms_updates_public_landing_page_props(app: Application) -> larav
 
     app.put("/admin/portal-manager")
         .acting_as(&admin)
-        .json(&json!({
+        .json(json!({
             "hero_badge": "SPMB 2027 RESMI",
             "hero_title": "Selamat Datang di SPMB SMK Hebat",
             "hero_subtitle": "Pendaftaran gratis dan transparan untuk seluruh lulusan SMP/MTs.",

@@ -47,7 +47,7 @@ async fn admin_portal_manager_manages_slides_banners_images_and_blocks_admin_cta
     // 1. Reject forbidden /admin CTA URL on slide creation (privacy & security gate)
     app.post("/admin/portal-manager/slides")
         .acting_as(&admin)
-        .json(&json!({
+        .json(json!({
             "badge": "Uji Privasi",
             "title": "Slide Terlarang",
             "cta_primary_label": "Ke Admin",
@@ -61,7 +61,7 @@ async fn admin_portal_manager_manages_slides_banners_images_and_blocks_admin_cta
     // 2. Reject javascript: XSS CTA URL on banner creation
     app.post("/admin/portal-manager/banners")
         .acting_as(&admin)
-        .json(&json!({
+        .json(json!({
             "badge": "XSS Test",
             "title": "Banner Tidak Aman",
             "cta_label": "Klik",
@@ -75,7 +75,7 @@ async fn admin_portal_manager_manages_slides_banners_images_and_blocks_admin_cta
     // 3. Create valid Hero Slide & upload local PNG image
     app.post("/admin/portal-manager/slides")
         .acting_as(&admin)
-        .json(&json!({
+        .json(json!({
             "badge": "Gelombang 1",
             "title": "Pendaftaran SPMB Modern Dibuka",
             "subtitle": "Nikmati kemudahan pendaftaran online gratis dari rumah.",
@@ -120,7 +120,7 @@ async fn admin_portal_manager_manages_slides_banners_images_and_blocks_admin_cta
     // 4. Create valid Promo Banner & upload local PNG image
     app.post("/admin/portal-manager/banners")
         .acting_as(&admin)
-        .json(&json!({
+        .json(json!({
             "badge": "Beasiswa Prestasi",
             "title": "Beasiswa Penuh Jalur Akademik & Non-Akademik",
             "description": "Kesempatan potongan hingga 100% bagi lulusan berprestasi.",
@@ -151,7 +151,7 @@ async fn admin_portal_manager_manages_slides_banners_images_and_blocks_admin_cta
     // 5. Update slider global settings (autoplay + interval clamp + banners title)
     app.put("/admin/portal-manager")
         .acting_as(&admin)
-        .json(&json!({
+        .json(json!({
             "announcement_banner_enabled": false,
             "show_stats_strip": true,
             "show_waves_section": true,
@@ -207,7 +207,7 @@ async fn admin_portal_manager_manages_slides_banners_images_and_blocks_admin_cta
 
     app.post("/admin/portal-manager/slides")
         .acting_as(&verif_user)
-        .json(&json!({
+        .json(json!({
             "title": "Tidak Berizin"
         }))
         .await

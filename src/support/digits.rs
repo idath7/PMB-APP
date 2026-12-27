@@ -1,6 +1,6 @@
-/// Strict numeric validation & Indonesian WhatsApp phone normalization helpers.
-/// Rejects letters, spaces, and stray symbols so NIK, NISN, NPSN, and phone numbers
-/// remain clean and typo-free.
+//! Strict numeric validation & Indonesian WhatsApp phone normalization helpers.
+//! Rejects letters, spaces, and stray symbols so NIK, NISN, NPSN, and phone numbers
+//! remain clean and typo-free.
 
 pub fn validate_digits_only(raw: &str, label: &str, min_len: usize, max_len: usize) -> Result<String, String> {
     let trimmed = raw.trim();

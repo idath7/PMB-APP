@@ -664,7 +664,7 @@ pub async fn update_settings(
     let unlimited_wa_phones = match form.unlimited_wa_phones_text.as_deref() {
         Some(raw) => {
             let mut cleaned = Vec::new();
-            for token in raw.split(|c: char| c == '\n' || c == '\r' || c == ',' || c == ';') {
+            for token in raw.split(['\n', '\r', ',', ';']) {
                 let t = token.trim();
                 if t.is_empty() {
                     continue;
@@ -734,36 +734,53 @@ pub async fn update_settings(
     })
     .await?;
 
+    struct FieldSyncUpdate {
+        key: &'static str,
+        label: Option<String>,
+        placeholder: Option<String>,
+        help_text: Option<Option<String>>,
+    }
+
     // Sync /daftar inline field labels & placeholders directly into `form_fields` (single source of truth)
-    let sync_updates: [(&str, Option<String>, Option<String>, Option<Option<String>>); 5] = [
-        (
-            "full_name",
-            form.reg_full_name_label,
-            form.reg_full_name_placeholder,
-            None,
-        ),
-        (
-            "previous_school_name",
-            form.reg_previous_school_label,
-            form.reg_previous_school_placeholder,
-            form.reg_previous_school_help.map(|s| {
+    let sync_updates = [
+        FieldSyncUpdate {
+            key: "full_name",
+            label: form.reg_full_name_label,
+            placeholder: form.reg_full_name_placeholder,
+            help_text: None,
+        },
+        FieldSyncUpdate {
+            key: "previous_school_name",
+            label: form.reg_previous_school_label,
+            placeholder: form.reg_previous_school_placeholder,
+            help_text: form.reg_previous_school_help.map(|s| {
                 let t = s.trim().to_owned();
                 if t.is_empty() { None } else { Some(t) }
             }),
-        ),
-        ("phone_wa", form.reg_phone_label, form.reg_phone_placeholder, None),
-        (
-            "birth_date",
-            form.reg_birth_date_label,
-            form.reg_birth_date_placeholder,
-            None,
-        ),
-        ("nisn", form.reg_nisn_label, form.reg_nisn_placeholder, None),
+        },
+        FieldSyncUpdate {
+            key: "phone_wa",
+            label: form.reg_phone_label,
+            placeholder: form.reg_phone_placeholder,
+            help_text: None,
+        },
+        FieldSyncUpdate {
+            key: "birth_date",
+            label: form.reg_birth_date_label,
+            placeholder: form.reg_birth_date_placeholder,
+            help_text: None,
+        },
+        FieldSyncUpdate {
+            key: "nisn",
+            label: form.reg_nisn_label,
+            placeholder: form.reg_nisn_placeholder,
+            help_text: None,
+        },
     ];
 
     let has_any_sync = sync_updates
         .iter()
-        .any(|(_, lbl, ph, help)| lbl.is_some() || ph.is_some() || help.is_some());
+        .any(|u| u.label.is_some() || u.placeholder.is_some() || u.help_text.is_some());
     if has_any_sync {
         let _ = FormField::ensure_defaults().await?;
         let keys = ["full_name", "previous_school_name", "phone_wa", "birth_date", "nisn"];
@@ -773,11 +790,12 @@ pub async fn update_settings(
             .await?;
 
         for mut row in rows {
-            let Some((_, next_lbl, next_ph, next_help)) =
-                sync_updates.iter().find(|(k, _, _, _)| *k == row.field_key.as_str())
-            else {
+            let Some(spec) = sync_updates.iter().find(|u| u.key == row.field_key.as_str()) else {
                 continue;
             };
+            let next_lbl = &spec.label;
+            let next_ph = &spec.placeholder;
+            let next_help = &spec.help_text;
 
             let updated_label = next_lbl
                 .as_deref()

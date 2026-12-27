@@ -134,7 +134,7 @@ async fn admin_backup_schedule_download_restore_and_rbac_work_end_to_end(app: Ap
 
     // 4. Download backup & verify valid gzip SQL content + security headers
     let dl = app
-        .get(&format!("/admin/backups/{}/download", created.filename))
+        .get(format!("/admin/backups/{}/download", created.filename))
         .acting_as(&super_admin)
         .await;
     dl.assert_ok();
@@ -157,7 +157,7 @@ async fn admin_backup_schedule_download_restore_and_rbac_work_end_to_end(app: Ap
     // 5. Update auto-backup schedule + force-run scheduled backup & test retention pruning
     app.put("/admin/backups/schedule")
         .acting_as(&super_admin)
-        .json(&serde_json::json!({
+        .json(serde_json::json!({
             "auto_backup_enabled": true,
             "schedule_hour": 3,
             "retention_count": 3,
@@ -185,20 +185,20 @@ async fn admin_backup_schedule_download_restore_and_rbac_work_end_to_end(app: Ap
     .await?;
 
     let op_restore = app
-        .post(&format!("/admin/backups/{}/restore", created.filename))
+        .post(format!("/admin/backups/{}/restore", created.filename))
         .acting_as(&operator)
         .form([("confirmation_text", "RESTORE DATABASE")])
         .await;
     assert_eq!(op_restore.status().as_u16(), 403);
 
-    app.post(&format!("/admin/backups/{}/restore", created.filename))
+    app.post(format!("/admin/backups/{}/restore", created.filename))
         .acting_as(&super_admin)
         .form([("confirmation_text", "salah ketik")])
         .await
         .assert_invalid(&["confirmation_text"]);
 
     // 7. Super Admin restores atomically -> data reverts AND emergency pre-restore backup is created
-    app.post(&format!("/admin/backups/{}/restore", created.filename))
+    app.post(format!("/admin/backups/{}/restore", created.filename))
         .acting_as(&super_admin)
         .form([("confirmation_text", "RESTORE DATABASE")])
         .await
@@ -228,7 +228,7 @@ async fn admin_backup_schedule_download_restore_and_rbac_work_end_to_end(app: Ap
     );
 
     // 8. Delete auto backup archive via endpoint
-    app.delete(&format!("/admin/backups/{}", auto_entry.filename))
+    app.delete(format!("/admin/backups/{}", auto_entry.filename))
         .acting_as(&super_admin)
         .await
         .assert_redirect_to("/admin/backups");

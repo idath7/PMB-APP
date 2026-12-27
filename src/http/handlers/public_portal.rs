@@ -168,11 +168,13 @@ pub async fn check_status(Query(query): Query<StatusSearchQuery>, request: Reque
         &school,
         &portal_content,
         first_slide.as_ref(),
-        "/cek-status",
-        status_title,
-        &status_desc,
-        !search_term.is_empty(),
-        true,
+        &seo::SubpageHeadSpec {
+            canonical_path: "/cek-status",
+            page_title: status_title,
+            description: &status_desc,
+            force_noindex: !search_term.is_empty(),
+            follow_links: true,
+        },
     );
 
     Ok(inertia::render(
@@ -220,19 +222,22 @@ pub async fn verify_qr(
 
     // Privacy rule: QR verification pages hold personal student data and must NEVER be indexed
     // or leak student names/NISN into Open Graph preview tags.
+    let verify_desc = format!(
+        "Halaman verifikasi keaslian dokumen resmi SPMB {}.",
+        school.school_name.trim()
+    );
     seo::apply_subpage_head(
         &request,
         &school,
         &portal_content,
         None,
-        "/verifikasi",
-        "Verifikasi Keaslian Dokumen SPMB",
-        &format!(
-            "Halaman verifikasi keaslian dokumen resmi SPMB {}.",
-            school.school_name.trim()
-        ),
-        true,
-        false,
+        &seo::SubpageHeadSpec {
+            canonical_path: "/verifikasi",
+            page_title: "Verifikasi Keaslian Dokumen SPMB",
+            description: &verify_desc,
+            force_noindex: true,
+            follow_links: false,
+        },
     );
 
     Ok(inertia::render(
@@ -266,19 +271,22 @@ pub async fn show_blank_form_print(request: Request) -> laravel::Result<Page> {
         laravel::abort!(404);
     }
     let portal_content = PortalContent::current().await?;
+    let blank_desc = format!(
+        "Cetak atau unduh formulir pendaftaran resmi SPMB {}.",
+        school.school_name.trim()
+    );
     seo::apply_subpage_head(
         &request,
         &school,
         &portal_content,
         None,
-        "/formulir-kosong",
-        "Formulir Pendaftaran SPMB",
-        &format!(
-            "Cetak atau unduh formulir pendaftaran resmi SPMB {}.",
-            school.school_name.trim()
-        ),
-        false,
-        true,
+        &seo::SubpageHeadSpec {
+            canonical_path: "/formulir-kosong",
+            page_title: "Formulir Pendaftaran SPMB",
+            description: &blank_desc,
+            force_noindex: false,
+            follow_links: true,
+        },
     );
     let sheet = crate::actions::form_print::build_blank_form_sheet().await?;
     Ok(inertia::render(

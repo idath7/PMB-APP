@@ -2,6 +2,12 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.23.1] - 2026-12-27
+
+### Diperbaiki
+- **Kepatuhan Penuh `cargo clippy --all-targets -- -D warnings` (GitHub Actions CI Hijau):**
+  - Membersihkan seluruh 67 peringatan `clippy` (Rust `1.100.1`) di seluruh kode aplikasi dan 27 berkas tes, termasuk merapikan komentar modul `src/support/digits.rs`, menyederhanakan signature `src/actions/seo.rs` (`BaseHeadSpec` & `SubpageHeadSpec`), dan mengganti tuple kompleks pada `src/http/handlers/admin/form_fields.rs` dengan struct `FieldSyncUpdate`.
+
 ## [1.23.0] - 2026-12-27
 
 ### Ditambahkan

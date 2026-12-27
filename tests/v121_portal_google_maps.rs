@@ -130,7 +130,7 @@ async fn admin_can_configure_click_to_load_portal_map_and_csp_allows_google_maps
     let coord_res = app
         .put("/admin/portal-manager")
         .acting_as(&admin)
-        .json(&serde_json::json!({
+        .json(serde_json::json!({
             "map_config_present": true,
             "map_enabled": true,
             "map_embed_url": "",

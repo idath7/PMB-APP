@@ -547,10 +547,8 @@ pub fn sanitize_social_url(raw: &str) -> Option<String> {
     }
     let rest = if let Some(r) = lower.strip_prefix("https://") {
         r
-    } else if let Some(r) = lower.strip_prefix("http://") {
-        r
     } else {
-        return None;
+        lower.strip_prefix("http://")?
     };
     let host = rest.split('/').next().unwrap_or("");
     if host.is_empty() || !host.contains('.') && !host.starts_with("localhost") {
@@ -630,10 +628,9 @@ pub fn sanitize_seo_origin(raw: Option<&str>) -> Option<String> {
     }
     let (scheme, rest) = if let Some(r) = trimmed.strip_prefix("https://") {
         ("https://", r)
-    } else if let Some(r) = trimmed.strip_prefix("http://") {
-        ("http://", r)
     } else {
-        return None;
+        let r = trimmed.strip_prefix("http://")?;
+        ("http://", r)
     };
     if rest.is_empty()
         || rest.contains('/')
@@ -790,10 +787,9 @@ fn extract_iframe_src(raw: &str) -> Option<&str> {
     let val = after_iframe[src_pos + 4..].trim_start();
     let (quote, rest) = if let Some(r) = val.strip_prefix('"') {
         ('"', r)
-    } else if let Some(r) = val.strip_prefix('\'') {
-        ('\'', r)
     } else {
-        return None;
+        let r = val.strip_prefix('\'')?;
+        ('\'', r)
     };
     let end = rest.find(quote)?;
     Some(rest[..end].trim())
@@ -874,7 +870,7 @@ fn default_map_subtitle() -> String {
     "Kunjungi kampus kami atau buka petunjuk arah langsung melalui Google Maps.".to_owned()
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, db::Json)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, db::Json, Default)]
 pub struct PortalMapConfig {
     #[serde(default)]
     pub enabled: bool,
@@ -894,22 +890,6 @@ pub struct PortalMapConfig {
     pub latitude: Option<f64>,
     #[serde(default)]
     pub longitude: Option<f64>,
-}
-
-impl Default for PortalMapConfig {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            title: None,
-            subtitle: None,
-            address_override: None,
-            landmark_note: None,
-            embed_url: None,
-            directions_url: None,
-            latitude: None,
-            longitude: None,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -1950,10 +1930,11 @@ pub fn sanitize_portal_cta_url(raw: Option<&str>) -> Option<String> {
         return None;
     }
 
-    if let Some(rest) = trimmed.strip_prefix("https://wa.me/") {
-        if rest.chars().next().is_some_and(|c| c.is_ascii_digit()) && !trimmed.contains(char::is_whitespace) {
-            return Some(trimmed.to_owned());
-        }
+    if let Some(rest) = trimmed.strip_prefix("https://wa.me/")
+        && rest.chars().next().is_some_and(|c| c.is_ascii_digit())
+        && !trimmed.contains(char::is_whitespace)
+    {
+        return Some(trimmed.to_owned());
     }
 
     None
@@ -1980,12 +1961,10 @@ fn is_generic_stage_label(label: &str) -> bool {
 }
 
 fn strip_announcement_phrase(text: &str) -> String {
-    let replaced = text
-        .replace("serta pengumuman seleksi", "serta informasi pendaftaran")
+    text.replace("serta pengumuman seleksi", "serta informasi pendaftaran")
         .replace("dan pengumuman seleksi", "dan alur pendaftaran")
         .replace("Serta pengumuman seleksi", "Serta informasi pendaftaran")
-        .replace("Dan pengumuman seleksi", "Dan alur pendaftaran");
-    replaced
+        .replace("Dan pengumuman seleksi", "Dan alur pendaftaran")
 }
 
 pub fn filter_timeline_for_public(
@@ -2094,7 +2073,7 @@ pub fn filter_slides_for_public(slides: Vec<PortalSlideView>, announcement_enabl
                 if slide
                     .cta_primary_label
                     .as_deref()
-                    .is_some_and(|l| contains_announcement_copy(l))
+                    .is_some_and(contains_announcement_copy)
                 {
                     slide.cta_primary_label = Some("Lihat Jadwal & Alur".to_owned());
                 }
@@ -2108,7 +2087,7 @@ pub fn filter_slides_for_public(slides: Vec<PortalSlideView>, announcement_enabl
                 if slide
                     .cta_secondary_label
                     .as_deref()
-                    .is_some_and(|l| contains_announcement_copy(l))
+                    .is_some_and(contains_announcement_copy)
                 {
                     slide.cta_secondary_label = Some("Lihat Jadwal & Alur".to_owned());
                 }

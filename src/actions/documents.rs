@@ -32,7 +32,7 @@ fn sha256(data: &[u8]) -> [u8; 32] {
     }
     padded.extend_from_slice(&bit_len.to_be_bytes());
 
-    for chunk in padded.chunks_exact(64) {
+    for chunk in padded.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([chunk[i * 4], chunk[i * 4 + 1], chunk[i * 4 + 2], chunk[i * 4 + 3]]);
@@ -332,7 +332,7 @@ fn parse_jpeg_header(bytes: &[u8]) -> Option<ParsedJpeg<'_>> {
         if seg_len < 2 || i + seg_len > bytes.len() {
             break;
         }
-        if matches!(marker, 0xC0 | 0xC1 | 0xC2) && seg_len >= 8 {
+        if matches!(marker, 0xC0..=0xC2) && seg_len >= 8 {
             let height = u16::from_be_bytes([bytes[i + 3], bytes[i + 4]]) as u32;
             let width = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
             let components = bytes[i + 7];
@@ -1722,7 +1722,7 @@ pub fn generate_registration_form_pdf(
     if !decl_lines.is_empty() || qr_h > 0.0 {
         let box_top = y;
         let box_h = decl_h.max(qr_h);
-        if let Some(ref token) = sheet.qr_token.as_ref().filter(|_| !sheet.is_blank && cfg.show_qr_code) {
+        if let Some(token) = sheet.qr_token.as_ref().filter(|_| !sheet.is_blank && cfg.show_qr_code) {
             let qr_url = qr_verification_url(token);
             pdf_draw_qr(&mut c, &qr_url, margin_x + inner_w - 46.0, box_top - 46.0, 44.0);
         }

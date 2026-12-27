@@ -186,10 +186,10 @@ fn resolve_option_labels(field: &FormField) -> Vec<String> {
 }
 
 fn format_option_value(field: &FormField, raw: &str) -> String {
-    if let Some(ref opts) = field.options_json {
-        if let Some(found) = opts.0.iter().find(|o| o.value == raw) {
-            return found.label.clone();
-        }
+    if let Some(ref opts) = field.options_json
+        && let Some(found) = opts.0.iter().find(|o| o.value == raw)
+    {
+        return found.label.clone();
     }
     if field.field_key == "gender" {
         return match raw {

@@ -340,14 +340,14 @@ async fn register_triggers_bell_openwa_throttles_and_prune_removes_old_read(app:
 
     app.post("/admin/notifications/bulk-read")
         .acting_as(&admin)
-        .json(&serde_json::json!({ "ids": [unread_id] }))
+        .json(serde_json::json!({ "ids": [unread_id] }))
         .await
         .assert_ok()
         .assert_json_path("affected", 1);
 
     app.post("/admin/notifications/bulk-delete")
         .acting_as(&admin)
-        .json(&serde_json::json!({ "ids": [], "read_only": true }))
+        .json(serde_json::json!({ "ids": [], "read_only": true }))
         .await
         .assert_ok()
         .assert_json_path("ok", true);

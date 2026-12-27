@@ -419,12 +419,10 @@ async fn find_applicants_by_identifier(raw: &str) -> laravel::Result<Vec<User>> 
                 .order_by(Registration::id.desc())
                 .first()
                 .await?
+                && let Some(user) = User::find(reg.user_id).await?
+                && user.user_type == "applicant"
             {
-                if let Some(user) = User::find(reg.user_id).await?
-                    && user.user_type == "applicant"
-                {
-                    return Ok(vec![user]);
-                }
+                return Ok(vec![user]);
             }
         }
 
@@ -448,19 +446,22 @@ async fn find_applicants_by_identifier(raw: &str) -> laravel::Result<Vec<User>> 
 pub async fn show_login(Query(q): Query<ApplicantAuthPrefillQuery>, request: Request) -> laravel::Result<Page> {
     let school = SchoolSetting::current().await?;
     let portal = PortalContent::current().await?;
+    let login_desc = format!(
+        "Masuk ke Portal Calon Murid SPMB {} untuk melengkapi formulir dan memantau status berkas.",
+        school.school_name.trim()
+    );
     seo::apply_subpage_head(
         &request,
         &school,
         &portal,
         None,
-        "/login",
-        "Masuk Akun Calon Murid",
-        &format!(
-            "Masuk ke Portal Calon Murid SPMB {} untuk melengkapi formulir dan memantau status berkas.",
-            school.school_name.trim()
-        ),
-        false,
-        true,
+        &seo::SubpageHeadSpec {
+            canonical_path: "/login",
+            page_title: "Masuk Akun Calon Murid",
+            description: &login_desc,
+            force_noindex: false,
+            follow_links: true,
+        },
     );
     let auth_context = load_auth_page_context().await?;
     let prefill_tab = match q.tab.as_deref() {
@@ -497,19 +498,22 @@ pub async fn show_login(Query(q): Query<ApplicantAuthPrefillQuery>, request: Req
 pub async fn show_register(request: Request) -> laravel::Result<Page> {
     let school = SchoolSetting::current().await?;
     let portal = PortalContent::current().await?;
+    let register_desc = format!(
+        "Buat akun pendaftaran calon murid baru SPMB {} secara online dan mudah.",
+        school.school_name.trim()
+    );
     seo::apply_subpage_head(
         &request,
         &school,
         &portal,
         None,
-        "/daftar",
-        "Daftar Calon Murid Baru",
-        &format!(
-            "Buat akun pendaftaran calon murid baru SPMB {} secara online dan mudah.",
-            school.school_name.trim()
-        ),
-        false,
-        true,
+        &seo::SubpageHeadSpec {
+            canonical_path: "/daftar",
+            page_title: "Daftar Calon Murid Baru",
+            description: &register_desc,
+            force_noindex: false,
+            follow_links: true,
+        },
     );
     let auth_context = load_auth_page_context().await?;
     Ok(inertia::render("Auth/Register", props! { authContext => auth_context }))
@@ -521,19 +525,22 @@ pub async fn show_forgot_password(
 ) -> laravel::Result<Page> {
     let school = SchoolSetting::current().await?;
     let portal = PortalContent::current().await?;
+    let forgot_desc = format!(
+        "Atur ulang kata sandi akun Portal Calon Murid SPMB {}.",
+        school.school_name.trim()
+    );
     seo::apply_subpage_head(
         &request,
         &school,
         &portal,
         None,
-        "/lupa-sandi",
-        "Lupa Kata Sandi",
-        &format!(
-            "Atur ulang kata sandi akun Portal Calon Murid SPMB {}.",
-            school.school_name.trim()
-        ),
-        true,
-        true,
+        &seo::SubpageHeadSpec {
+            canonical_path: "/lupa-sandi",
+            page_title: "Lupa Kata Sandi",
+            description: &forgot_desc,
+            force_noindex: true,
+            follow_links: true,
+        },
     );
     let auth_context = load_auth_page_context().await?;
     let prefill_identifier = q
@@ -925,13 +932,11 @@ async fn finish_applicant_login(
         .ok()
         .is_some_and(|s| s.has("url.intended") || s.has("_intended") || s.has("intended"));
 
-    if !has_intended {
-        if let Some(last_url) = saved_last_view {
-            if let Ok(session) = request.session() {
-                session.put(last_view::APPLICANT_LAST_VIEW_SESSION_KEY, &last_url);
-            }
-            return Ok(Redirect::to(last_url));
+    if !has_intended && let Some(last_url) = saved_last_view {
+        if let Ok(session) = request.session() {
+            session.put(last_view::APPLICANT_LAST_VIEW_SESSION_KEY, &last_url);
         }
+        return Ok(Redirect::to(last_url));
     }
 
     Ok(Redirect::intended(applicant::portal::index, ()))

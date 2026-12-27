@@ -389,10 +389,10 @@ pub async fn update_profile(
             Ok(v) => v,
             Err(msg) => invalid!(previous_school_npsn => msg),
         };
-    if let Some(yr) = form.graduation_year {
-        if !(1990..=2100).contains(&yr) {
-            invalid!(graduation_year => "Tahun lulus harus berupa 4 digit tahun yang valid.");
-        }
+    if let Some(yr) = form.graduation_year
+        && !(1990..=2100).contains(&yr)
+    {
+        invalid!(graduation_year => "Tahun lulus harus berupa 4 digit tahun yang valid.");
     }
     let clean_father_phone = match digits::normalize_optional_wa_phone(form.father_phone.as_deref(), "Nomor HP Ayah") {
         Ok(v) => v,
