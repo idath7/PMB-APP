@@ -71,7 +71,7 @@ cd <nama-folder>
 ```
 
 ### Yang Otomatis Dikerjakan Saat `.env` Belum Ada
-- Meminta **3 hal saja**: `APP_PORT` (dicek otomatis bentrok/tidaknya), `APP_URL` (tekan **Enter** untuk mode fleksibel multi-domain otomatis `http://localhost:<PORT>`, atau ketik domain tetap jika ingin mengunci 1 domain), dan mode akses reverse proxy (`0.0.0.0` / `127.0.0.1`).
+- Meminta **3 hal saja**: `APP_PORT` (dicek otomatis bentrok/tidaknya), `APP_URL` (tekan **Enter** untuk mode otomatis multi-domain/multi-port tanpa perlu mengulang port, atau ketik domain tetap jika ingin mengunci 1 domain), dan mode akses reverse proxy (`0.0.0.0` / `127.0.0.1`).
 - Membuat **`APP_KEY`**, **`POSTGRES_PASSWORD`**, **`REDIS_PASSWORD`**, dan **`.env`** (`chmod 600`) otomatis.
 - Membuat folder data `./data/*` beserta hak aksesnya otomatis.
 - Menarik image GHCR (Jalur A) **atau** membangun image lokal (Jalur B), menjalankan 5 container, `spmb migrate --force`, `spmb db:seed --force`, lalu mengecek kesehatan `/up`.

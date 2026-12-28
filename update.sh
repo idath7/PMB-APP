@@ -868,16 +868,16 @@ action_init_setup() {
       break
     done
 
-    local default_url="http://localhost:${app_port}"
+    local default_url="http://localhost"
     local app_url=""
     while true; do
-      read -r -p "URL aplikasi [Enter = ${default_url} (fleksibel multi-domain otomatis)]: " app_url
+      read -r -p "URL aplikasi [Enter = otomatis multi-domain (tanpa kunci domain/port)]: " app_url
       app_url="${app_url:-$default_url}"
       app_url="${app_url%/}"
       if [[ "$app_url" =~ ^https?://[^[:space:]]+$ ]]; then
         break
       fi
-      warn "Masukkan URL valid diawali http:// atau https://, atau tekan Enter untuk mode multi-domain otomatis."
+      warn "Masukkan URL valid diawali http:// atau https://, atau tekan Enter untuk mode otomatis."
     done
 
     local bind_choice bind_host
