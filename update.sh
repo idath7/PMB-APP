@@ -716,7 +716,7 @@ is_port_in_use() {
   if command -v ss >/dev/null 2>&1; then
     local listeners
     listeners="$(ss -tlnH 2>/dev/null || true)"
-    printf '%s\n' "$listeners" | awk -v pat="(:|\\])${p}$" '$4 ~ pat { found=1 } END { exit (found ? 0 : 1) }' && return 0
+    printf '%s\n' "$listeners" | awk -v suf=":${p}" '{ addr=$4; if (length(addr) >= length(suf) && substr(addr, length(addr) - length(suf) + 1) == suf) found=1 } END { exit (found ? 0 : 1) }' && return 0
     return 1
   fi
   if command -v lsof >/dev/null 2>&1; then
