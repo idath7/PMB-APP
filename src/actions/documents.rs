@@ -136,7 +136,7 @@ pub fn verify_qr_hmac_signature(qr_token: &str, provided: &str) -> bool {
 }
 
 pub fn qr_verification_url_with_base(qr_token: &str, base_url: Option<&str>) -> String {
-    let fallback = std::env::var("APP_URL").unwrap_or_else(|_| "http://localhost:8000".to_owned());
+    let fallback = crate::actions::seo::fallback_origin_from_env();
     let base = base_url.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&fallback);
     let sig = qr_hmac_signature(qr_token);
     format!("{}/verifikasi/{}?sig={}", base.trim_end_matches('/'), qr_token, sig)

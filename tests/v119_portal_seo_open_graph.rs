@@ -363,5 +363,19 @@ async fn localhost_app_url_adapts_seo_qr_and_secure_cookie_across_multiple_domai
         "HTTP localhost request must not emit Secure cookie: {http_cookie}"
     );
 
+    // Fallback origin honors APP_PORT (then SERVER_PORT), never hardcoded 8000
+    assert_eq!(
+        app::actions::seo::local_origin_for_ports(Some("12345"), Some("8080")),
+        "http://localhost:12345"
+    );
+    assert_eq!(
+        app::actions::seo::local_origin_for_ports(Some(""), Some("8080")),
+        "http://localhost:8080"
+    );
+    assert_eq!(
+        app::actions::seo::local_origin_for_ports(Some("invalid"), None),
+        "http://localhost"
+    );
+
     Ok(())
 }

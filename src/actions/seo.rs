@@ -46,10 +46,44 @@ fn is_local_origin(origin: &str) -> bool {
     lower.contains("://localhost") || lower.contains("://127.0.0.1") || lower.contains("://[::1]")
 }
 
+/// Resolves a local fallback origin honoring `APP_PORT` (then `SERVER_PORT`),
+/// never hardcoding a fixed port.
+pub fn local_origin_for_ports(app_port: Option<&str>, server_port: Option<&str>) -> String {
+    fn valid_port(raw: Option<&str>) -> Option<&str> {
+        raw.map(str::trim)
+            .filter(|v| !v.is_empty() && v.parse::<u16>().is_ok_and(|p| p > 0))
+    }
+    match valid_port(app_port).or_else(|| valid_port(server_port)) {
+        Some(p) => format!("http://localhost:{p}"),
+        None => "http://localhost".to_owned(),
+    }
+}
+
+pub fn default_local_origin() -> String {
+    let app_port = std::env::var("APP_PORT").ok();
+    let server_port = std::env::var("SERVER_PORT").ok();
+    local_origin_for_ports(app_port.as_deref(), server_port.as_deref())
+}
+
+fn has_explicit_port(origin: &str) -> bool {
+    let Some(rest) = origin
+        .strip_prefix("http://")
+        .or_else(|| origin.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if let Some(after_bracket) = authority.strip_prefix('[') {
+        after_bracket.split_once("]:").is_some()
+    } else {
+        authority.contains(':')
+    }
+}
+
 /// Resolves the active base origin for multi-domain deployments.
 /// Honors `APP_URL` when locked to a non-local domain; when `APP_URL` is unset,
 /// empty, or points to localhost/loopback, automatically adapts to the incoming
-/// request's origin (`scheme://host[:port]`).
+/// request's origin (`scheme://host[:port]`) and falls back to `APP_PORT`.
 pub fn resolve_request_origin(request: &Request) -> String {
     let req_origin = origin_from_url(&request.full_url());
 
@@ -60,11 +94,25 @@ pub fn resolve_request_origin(request: &Request) -> String {
             return env_origin;
         }
         if req_origin.is_none() {
-            return env_origin;
+            return if has_explicit_port(&env_origin) {
+                env_origin
+            } else {
+                default_local_origin()
+            };
         }
     }
 
-    req_origin.unwrap_or_else(|| "http://localhost:8000".to_owned())
+    req_origin.unwrap_or_else(default_local_origin)
+}
+
+pub fn fallback_origin_from_env() -> String {
+    if let Ok(app_url) = std::env::var("APP_URL")
+        && let Some(env_origin) = origin_from_url(&app_url)
+        && (!is_local_origin(&env_origin) || has_explicit_port(&env_origin))
+    {
+        return env_origin;
+    }
+    default_local_origin()
 }
 
 /// Resolves the canonical public origin for `<link rel="canonical">`, `og:url`, `og:image`,
