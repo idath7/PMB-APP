@@ -2,6 +2,18 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.28.0] - 2026-12-28
+
+### Ditambahkan
+- **Mode Deploy Docker Hybrid Fleksibel (`update.sh` — `--mode auto|image|source`):**
+  - Otomatis mendeteksi lingkungan server tanpa konfigurasi tambahan: folder minimal (`docker-compose.yml` + `update.sh`) memakai **Zero-Clone GHCR (`image`)**, sedangkan folder repositori lengkap (`.git` + `src/` + `docker/docker-compose.build.yml`) memakai **Smart Source Build (`source`)**.
+  - Pada mode `source`, pembaruan otomatis mengklasifikasikan file berubah: pembaruan dokumentasi/skrip selesai instan tanpa rebuild/restart, perubahan `docker-compose.yml` cukup `up -d`, perubahan migrasi otomatis backup database sebelum `migrate --force`, dan mendukung *stash* interaktif bila ada perubahan lokal.
+  - Setup Wizard `--init`, `--pull-only`, `--apply-env`, `--status`, dan menu `[9]` mendukung kedua mode secara terpadu.
+
+### Ditingkatkan
+- **Percepatan Build Image Docker (`docker/Dockerfile`):**
+  - Lapisan dependensi Rust sekarang dikompilasi terpisah dan disimpan di cache (efektif baik di GitHub Actions `type=gha` maupun build lokal VPS mode `source`), sehingga perubahan kode aplikasi tidak lagi mengompilasi ulang seluruh dependensi dari nol.
+
 ## [1.27.2] - 2026-12-28
 
 ### Ditambahkan

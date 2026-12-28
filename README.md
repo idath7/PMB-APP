@@ -6,7 +6,7 @@ Dirancang khusus untuk kebutuhan sekolah & madrasah dengan fokus pada **aset 100
 
 ---
 
-## Fitur Utama (`v1.27.2`)
+## Fitur Utama (`v1.28.0`)
 
 - **Portal Publik & CMS Dinamis (`/`)**
   - Hero slider, banner informasi, alur & periode pendaftaran, program unggulan, linimasa tahapan, FAQ, widget bantuan WhatsApp, dan kustomisasi tipografi (8 font web lokal + unggah font kustom `.woff2`/`.ttf`).
@@ -79,26 +79,28 @@ Di Windows (FlyEnv), tersedia launcher siap pakai:
 
 ---
 
-## Deploy Produksi Linux Docker (Zero-Clone)
+## Deploy Produksi Linux Docker (Hybrid Fleksibel: Zero-Clone GHCR / Source Build)
 
-Server produksi **tidak perlu `git clone`** seluruh source code web. GitHub Actions (`.github/workflows/docker-publish.yml`) otomatis mem-build dan mempublikasikan image `linux/amd64` siap pakai ke **`ghcr.io/idath7/pmb-app`**. Di server cukup letakkan **`docker-compose.yml`**, **`.env`**, dan opsional **`update.sh`**:
+Skrip [`update.sh`](update.sh) otomatis menyesuaikan pilihan server Anda — **tanpa konfigurasi rumit**:
+- **Opsi 1 — Zero-Clone GHCR (`image`, direkomendasikan untuk VPS 1–4 GB RAM):** cukup `docker-compose.yml` + `update.sh`; image `linux/amd64` siap pakai dari **`ghcr.io/idath7/pmb-app`**, CPU/RAM VPS aman dari compile Rust.
+- **Opsi 2 — `git clone` Build Lokal (`source`, cocok untuk VPS besar tanpa menunggu GitHub Actions):** jalankan `./update.sh` di folder clone; otomatis mem-build dari [`docker/docker-compose.build.yml`](docker/docker-compose.build.yml) dengan **cache dependensi Rust**, dan otomatis melewati rebuild bila hanya docs/skrip berubah.
 - **Hanya container `app`** yang membuka 1 port bebas ke host (**`APP_PORT`** wajib ditentukan sendiri — tanpa port default tetap).
 - **`postgres` & `redis` terisolasi penuh** pada jaringan internal `data: internal: true` (tanpa port host, anti konflik `5432`/`6379`).
 - Data persisten dipetakan dinamis ke folder host Linux melalui `SPMB_STORAGE_DIR`, `SPMB_PG_DATA_DIR` (mount resmi PG 18/19+ `/var/lib/postgresql`), `SPMB_REDIS_DATA_DIR`, dan `SPMB_BACKUPS_DIR`.
 
 ```bash
-# Jalankan di folder deploy mana saja pilihan Anda (tidak terikat nama/lokasi folder tertentu)
+# Mode Zero-Clone GHCR (jalankan di folder deploy mana saja pilihan Anda)
 curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/docker-compose.yml -o docker-compose.yml
 curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/update.sh -o update.sh && chmod +x update.sh
 ./update.sh
 ```
-Saat `.env` belum ada, `./update.sh` otomatis menjalankan **Setup Wizard (`--init`)**: meminta `APP_URL` & `APP_PORT` (dicek otomatis bentrok/tidaknya), membuat `APP_KEY`, password PostgreSQL & Redis secara acak, menyiapkan `./data/*`, lalu menjalankan `pull`, `up -d`, `migrate`, dan `db:seed`.
+Saat `.env` belum ada, `./update.sh` otomatis menjalankan **Setup Wizard (`--init`)**: meminta `APP_URL` & `APP_PORT` (dicek otomatis bentrok/tidaknya), membuat `APP_KEY`, password PostgreSQL & Redis secara acak, menyiapkan `./data/*`, lalu menjalankan `pull`/`build`, `up -d`, `migrate`, dan `db:seed`.
 
-### Terminal Updater Interaktif (Tanpa Git di Server Produksi)
-- **Server Produksi Linux Docker:** jalankan `./update.sh` (menu interaktif / setup otomatis) atau langsung `./update.sh --init`, `./update.sh --smart`, `./update.sh --pull-only`, `./update.sh --apply-env`, `./update.sh --pin-tag 1.27.2`, `./update.sh --backup`, `./update.sh --rollback`, `./update.sh --status`. Smart Update otomatis membuat backup PostgreSQL `.sql.gz` ke `$SPMB_BACKUPS_DIR` saat image berubah sebelum `migrate --force`.
+### Terminal Updater Interaktif Hybrid
+- **Server Produksi Linux Docker (`./update.sh`):** mendukung `--mode auto|image|source`, `--init`, `--smart`, `--pull-only`, `--apply-env`, `--pin-tag 1.28.0`, `--backup`, `--rollback`, `--status`. Smart Update otomatis membuat backup PostgreSQL `.sql.gz` ke `$SPMB_BACKUPS_DIR` sebelum `migrate --force`.
 - **Windows Lokal / FlyEnv:** jalankan `.\update-local.ps1` atau double-click `update-local.bat` (mendukung `-Smart`, `-PullOnly`, `-Rebuild`, `-MigrateOnly`, `-Status`).
 
-*(Build manual dari source tetap tersedia secara opsional lewat `docker compose -f docker-compose.yml -f docker/docker-compose.build.yml up -d --build`.)*
+*(Pada repositori `git clone`, Anda tetap bisa memaksa tarik GHCR lewat `./update.sh --mode image`, atau build manual via `docker compose -f docker-compose.yml -f docker/docker-compose.build.yml up -d --build`.)*
 
 Panduan lengkap deploy langkah demi langkah tersedia di [`docs/DEPLOY_DOCKER.md`](docs/DEPLOY_DOCKER.md). Panduan reverse proxy **Nginx**, **Nginx Proxy Manager (NPM)**, **Caddy**, SSE real-time, serta integrasi API ekosistem mandiri tersedia di [`docker/REVERSE_PROXY_SSE.md`](docker/REVERSE_PROXY_SSE.md).
 

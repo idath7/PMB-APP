@@ -1,29 +1,34 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Portal Web SPMB — Terminal Updater Interaktif (Zero-Clone Linux Docker)
-# Tidak memerlukan `git clone` atau source code di server produksi!
+# Portal Web SPMB — Terminal Updater Interaktif Hybrid (Linux Docker)
+# Otomatis menyesuaikan lingkungan tempat file berada:
+#   - Zero-Clone (GHCR) : cukup docker-compose.yml + .env + update.sh (tanpa Git)
+#   - Source (git clone): deteksi .git + src/ + docker/docker-compose.build.yml
 # Cukup berada bersama `docker-compose.yml` dan `.env` di folder deploy pilihan Anda.
 #
 # Pemakaian:
 #   ./update.sh                  # Otomatis jalankan Setup Wizard bila .env belum ada,
-#                                # atau buka menu updater bila sudah terpasang
-#   ./update.sh --init           # Setup awal otomatis (generate kunci, cek port, buat folder, pull, up, migrate & seed)
-#   ./update.sh --smart          # Smart Update (pull + auto-backup DB + up -d + migrate)
-#   ./update.sh --pull-only      # Hanya unduh image terbaru (tanpa sentuh container)
-#   ./update.sh --apply-env      # Terapkan perubahan .env (up -d tanpa pull)
-#   ./update.sh --pin-tag TAG    # Pindah/pin ke versi image tertentu (mis. 1.27.2)
+#                                # atau buka menu updater sesuai mode aktif
+#   ./update.sh --init           # Setup awal otomatis (kunci, cek port, folder, pull/build, up, migrate & seed)
+#   ./update.sh --smart          # Smart Update (GHCR pull / git clone smart build + auto-backup DB + migrate)
+#   ./update.sh --pull-only      # Hanya unduh image terbaru (image) / git fetch & lihat commit (source)
+#   ./update.sh --apply-env      # Terapkan perubahan .env (up -d tanpa pull/build)
+#   ./update.sh --pin-tag TAG    # Pindah/pin ke versi image tertentu (mode image, mis. 1.28.0)
 #   ./update.sh --backup         # Backup database pg_dump ke SPMB_BACKUPS_DIR
 #   ./update.sh --rollback       # Rollback aman ke image sebelumnya
-#   ./update.sh --status         # Cek versi aplikasi, image digest & status container
+#   ./update.sh --status         # Cek mode deploy, versi aplikasi, digest/commit & status container
+#   ./update.sh --mode MODE      # Paksa mode: auto (default) | image | source
 # ==============================================================================
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 COMPOSE_FILE="docker-compose.yml"
+BUILD_OVERRIDE_FILE="docker/docker-compose.build.yml"
 DOCKER_ENV_FILE=".env"
 LEGACY_DOCKER_ENV_FILE="docker/.env"
 LAST_GOOD_IMAGE_FILE=".spmb-last-good-image"
 PREUPDATE_RETENTION=10
+DEPLOY_MODE_OVERRIDE=""
 
 # ANSI colors (disabled automatically when stdout is not a TTY)
 if [[ -t 1 ]]; then
@@ -86,6 +91,42 @@ read_docker_env_var() {
   done < "$env_path"
 
   printf '%s' "$found"
+}
+
+has_source_repo() {
+  [[ -d ".git" && -d "src" && -f "$BUILD_OVERRIDE_FILE" ]] && command -v git >/dev/null 2>&1
+}
+
+resolve_deploy_mode() {
+  local mode="${DEPLOY_MODE_OVERRIDE:-}"
+  if [[ -z "$mode" && -f "$DOCKER_ENV_FILE" ]]; then
+    mode="$(read_docker_env_var "SPMB_DEPLOY_MODE" "$DOCKER_ENV_FILE" || true)"
+  fi
+  mode="${mode:-auto}"
+  case "$mode" in
+    image|source) printf '%s' "$mode" ;;
+    auto|"")
+      if has_source_repo; then
+        printf 'source'
+      else
+        printf 'image'
+      fi
+      ;;
+    *)
+      err "Mode deploy tidak valid: '${mode}' (gunakan: auto | image | source)."
+      return 1
+      ;;
+  esac
+}
+
+compose_exec_mode() {
+  local mode="$1"
+  shift
+  if [[ "$mode" == "source" ]]; then
+    docker compose -f "$COMPOSE_FILE" -f "$BUILD_OVERRIDE_FILE" "$@"
+  else
+    docker compose -f "$COMPOSE_FILE" "$@"
+  fi
 }
 
 configured_image_ref() {
@@ -160,8 +201,10 @@ confirm_prompt() {
 }
 
 ensure_compose_valid() {
-  info "Memvalidasi konfigurasi $COMPOSE_FILE & $DOCKER_ENV_FILE..."
-  if ! docker compose -f "$COMPOSE_FILE" config --quiet; then
+  local mode
+  mode="$(resolve_deploy_mode)" || return 1
+  info "Memvalidasi konfigurasi $COMPOSE_FILE & $DOCKER_ENV_FILE (mode: ${mode})..."
+  if ! compose_exec_mode "$mode" config --quiet; then
     err "Validasi docker compose gagal. Periksa $DOCKER_ENV_FILE sebelum melanjutkan."
     return 1
   fi
@@ -299,8 +342,18 @@ wait_for_app_healthy() {
 }
 
 action_status() {
-  local img_ref
-  printf '\n%s=== STATUS PORTAL WEB SPMB (ZERO-CLONE DOCKER) ===%s\n' "$C_BOLD" "$C_RESET"
+  local mode img_ref
+  mode="$(resolve_deploy_mode || printf 'unknown')"
+  printf '\n%s=== STATUS PORTAL WEB SPMB (HYBRID DOCKER: %s) ===%s\n' "$C_BOLD" "${mode^^}" "$C_RESET"
+
+  if [[ "$mode" == "source" ]]; then
+    printf '  Mode Deploy    : source (git clone — build lokal via %s)\n' "$BUILD_OVERRIDE_FILE"
+    if has_source_repo; then
+      printf '  Git HEAD       : %s (%s)\n' "$(git rev-parse --short HEAD 2>/dev/null || printf '-')" "$(git branch --show-current 2>/dev/null || printf 'detached')"
+    fi
+  else
+    printf '  Mode Deploy    : image (zero-clone GHCR — tanpa Git)\n'
+  fi
 
   if [[ -f "$DOCKER_ENV_FILE" ]]; then
     img_ref="$(configured_image_ref)"
@@ -314,22 +367,67 @@ action_status() {
   fi
 
   printf '\n'
-  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 && [[ -f "$COMPOSE_FILE" && -f "$DOCKER_ENV_FILE" ]]; then
-    if docker compose -f "$COMPOSE_FILE" config --quiet 2>/dev/null; then
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 && [[ -f "$COMPOSE_FILE" && -f "$DOCKER_ENV_FILE" && "$mode" != "unknown" ]]; then
+    if compose_exec_mode "$mode" config --quiet 2>/dev/null; then
       ok "docker compose config: VALID"
     else
       warn "docker compose config: GAGAL (cek $DOCKER_ENV_FILE)"
     fi
     printf '  Versi Container: %s\n' "$(running_app_version)"
     printf '  Image Aktif ID : %s\n\n' "$(running_app_image_id | cut -c1-19 || printf '-')"
-    docker compose -f "$COMPOSE_FILE" ps
+    compose_exec_mode "$mode" ps
   else
     warn "Docker belum aktif atau $COMPOSE_FILE / $DOCKER_ENV_FILE belum lengkap."
   fi
   printf '\n'
 }
 
+classify_source_changes() {
+  NEED_BUILD=0
+  NEED_COMPOSE_UP=0
+  NEED_MIGRATE=0
+  SELF_UPDATED=0
+  local f
+  while IFS= read -r f; do
+    [[ -z "$f" ]] && continue
+    case "$f" in
+      update.sh) SELF_UPDATED=1 ;;
+      docker-compose.yml|docker/docker-compose.build.yml) NEED_COMPOSE_UP=1 ;;
+      database/migrations/*) NEED_MIGRATE=1; NEED_BUILD=1 ;;
+      src/*|resources/*|public/*|database/*|lang/*|Cargo.toml|Cargo.lock|build.rs|CHANGELOG.md|package.json|package-lock.json|.npmrc|vite.config.ts|tsconfig.json|docker/Dockerfile|.dockerignore)
+        NEED_BUILD=1
+        ;;
+    esac
+  done
+}
+
+resolve_git_upstream() {
+  git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || printf 'origin/main'
+}
+
 action_pull_only() {
+  local mode
+  mode="$(resolve_deploy_mode)" || return 1
+  if [[ "$mode" == "source" ]]; then
+    if ! has_source_repo; then
+      err "Mode 'source' membutuhkan repositori Git lengkap (.git, src/, $BUILD_OVERRIDE_FILE)."
+      return 1
+    fi
+    info "Menarik metadata terbaru dari Git remote (tanpa ubah file atau container)..."
+    git fetch --tags origin
+    local upstream
+    upstream="$(resolve_git_upstream)"
+    local incoming
+    incoming="$(git log --oneline "HEAD..${upstream}" 2>/dev/null || true)"
+    if [[ -z "$incoming" ]]; then
+      ok "Repositori sudah mutakhir dibanding ${upstream}."
+    else
+      info "Commit baru tersedia di ${upstream}:"
+      printf '%s\n' "$incoming"
+    fi
+    return 0
+  fi
+
   require_docker_compose || return 1
   ensure_compose_valid || return 1
   local target_ref
@@ -340,14 +438,132 @@ action_pull_only() {
 }
 
 action_apply_env() {
+  local mode
+  mode="$(resolve_deploy_mode)" || return 1
   require_docker_compose || return 1
   ensure_compose_valid || return 1
-  info "Menerapkan perubahan $DOCKER_ENV_FILE (docker compose up -d)..."
-  docker compose -f "$COMPOSE_FILE" up -d
+  info "Menerapkan perubahan $DOCKER_ENV_FILE (mode: ${mode}, tanpa pull/build)..."
+  compose_exec_mode "$mode" up -d
   wait_for_app_healthy
 }
 
+action_smart_update_source() {
+  if ! has_source_repo; then
+    err "Mode 'source' membutuhkan repositori Git lengkap (.git, src/, $BUILD_OVERRIDE_FILE). Gunakan --mode image untuk zero-clone GHCR."
+    return 1
+  fi
+  require_docker_compose || return 1
+  ensure_compose_valid || return 1
+
+  local stashed=0
+  local dirty
+  dirty="$(git status --porcelain)"
+  if [[ -n "$dirty" ]]; then
+    warn "Terdeteksi perubahan lokal yang belum di-commit:"
+    printf '%s\n' "$dirty"
+    local wt_choice
+    if [[ "$AUTO_YES" == "1" ]]; then
+      wt_choice="1"
+    else
+      printf '\nPilihan:\n  [1] Stash sementara & lanjutkan update\n  [2] Batalkan\n'
+      read -r -p "Pilih [1/2]: " wt_choice
+    fi
+    if [[ "$wt_choice" == "1" ]]; then
+      git stash push -u -m "spmb-update-$(date -u +%Y%m%d-%H%M%S)"
+      stashed=1
+      ok "Perubahan lokal disimpan sementara ke git stash."
+    else
+      info "Smart Update dibatalkan."
+      return 0
+    fi
+  fi
+
+  info "Memeriksa pembaruan dari Git remote..."
+  git fetch --tags origin
+  local upstream before_sha after_sha
+  upstream="$(resolve_git_upstream)"
+  before_sha="$(git rev-parse HEAD)"
+  after_sha="$(git rev-parse "$upstream" 2>/dev/null || true)"
+  if [[ -z "$after_sha" ]]; then
+    err "Branch upstream '${upstream}' tidak ditemukan."
+    [[ "$stashed" == "1" ]] && git stash pop || true
+    return 1
+  fi
+
+  if [[ "$before_sha" == "$after_sha" ]]; then
+    ok "Source code sudah mutakhir (${before_sha:0:7})."
+    [[ "$stashed" == "1" ]] && git stash pop || true
+    return 0
+  fi
+
+  local changed_files
+  changed_files="$(git diff --name-only "$before_sha" "$after_sha")"
+  classify_source_changes <<< "$changed_files"
+
+  info "Perubahan terdeteksi (${before_sha:0:7} -> ${after_sha:0:7}):"
+  printf '%s\n' "$changed_files" | head -n 25
+  printf '\nRencana otomatis:\n'
+  printf '  - Fast-forward source : Ya\n'
+  printf '  - Build ulang image   : %s\n' "$([[ "$NEED_BUILD" == "1" ]] && printf 'Ya (pakai cache dependensi Rust)' || printf 'Tidak (instan)')"
+  printf '  - Restart compose     : %s\n' "$([[ "$NEED_COMPOSE_UP" == "1" || "$NEED_BUILD" == "1" ]] && printf 'Ya' || printf 'Tidak')"
+  printf '  - Backup DB & migrasi : %s\n\n' "$([[ "$NEED_MIGRATE" == "1" ]] && printf 'Ya' || printf 'Lewati (tidak ada migrasi baru)')"
+
+  if ! confirm_prompt "Lanjutkan Smart Update (mode source)?"; then
+    info "Smart Update dibatalkan."
+    [[ "$stashed" == "1" ]] && git stash pop || true
+    return 0
+  fi
+
+  if ! git merge --ff-only "$upstream"; then
+    err "Fast-forward gagal (history bercabang). Selesaikan secara manual."
+    [[ "$stashed" == "1" ]] && warn "Perubahan lokal Anda aman di git stash (jalankan 'git stash list')."
+    return 1
+  fi
+
+  if [[ "$NEED_MIGRATE" == "1" && -n "$(compose_exec_mode source ps -q postgres 2>/dev/null || true)" ]]; then
+    backup_database "spmb-preupdate" || {
+      err "Backup otomatis sebelum migrasi gagal. Proses rebuild dihentikan demi keamanan data."
+      [[ "$stashed" == "1" ]] && warn "Perubahan lokal Anda tetap aman di git stash."
+      return 1
+    }
+  fi
+
+  if [[ "$NEED_BUILD" == "1" ]]; then
+    save_last_good_image
+    info "Membangun & memperbarui container dari source lokal..."
+    compose_exec_mode source up -d --build
+    if [[ "$NEED_MIGRATE" == "1" ]]; then
+      info "Menjalankan migrasi database (spmb migrate --force)..."
+      compose_exec_mode source exec -T app spmb migrate --force
+    fi
+    wait_for_app_healthy
+  elif [[ "$NEED_COMPOSE_UP" == "1" ]]; then
+    info "Menerapkan perubahan konfigurasi Compose (tanpa rebuild)..."
+    compose_exec_mode source up -d
+    wait_for_app_healthy
+  else
+    ok "Pembaruan non-runtime selesai instan (tanpa rebuild/restart container)."
+  fi
+
+  if [[ "$stashed" == "1" ]]; then
+    info "Mengembalikan perubahan lokal dari git stash..."
+    git stash pop || warn "Terjadi konflik saat git stash pop; periksa manual dengan 'git status'."
+  fi
+
+  if [[ "$SELF_UPDATED" == "1" ]]; then
+    warn "Skrip update.sh ikut diperbarui. Jalankan ulang ./update.sh bila ingin memakai fitur updater terbaru."
+  fi
+  ok "Smart Update (source) selesai! HEAD: $(git rev-parse --short HEAD), versi aktif: $(running_app_version)"
+}
+
 action_smart_update() {
+  local mode
+  mode="$(resolve_deploy_mode)" || return 1
+  if [[ "$mode" == "source" ]]; then
+    action_smart_update_source
+    return $?
+  fi
+
   require_docker_compose || return 1
   ensure_compose_valid || return 1
 
@@ -395,8 +611,15 @@ action_pin_tag() {
   local new_tag="${1:-}"
   require_docker_compose || return 1
 
+  local mode
+  mode="$(resolve_deploy_mode)" || return 1
+  if [[ "$mode" == "source" ]]; then
+    warn "Pin tag image GHCR hanya berlaku untuk mode 'image'. Ganti mode lewat '--mode image' atau menu [9]."
+    return 1
+  fi
+
   if [[ -z "$new_tag" ]]; then
-    read -r -p "Masukkan tag image tujuan (contoh: 1.27.0 atau latest): " new_tag
+    read -r -p "Masukkan tag image tujuan (contoh: 1.28.0 atau latest): " new_tag
   fi
   if [[ ! "$new_tag" =~ ^[A-Za-z0-9._-]+$ ]]; then
     err "Tag image '${new_tag}' tidak valid."
@@ -698,20 +921,27 @@ action_init_setup() {
   fi
   ok "Folder data siap: $storage_dir, $pg_dir, $redis_dir, $backups_dir"
 
+  local mode
+  mode="$(resolve_deploy_mode)" || return 1
   ensure_compose_valid || return 1
 
-  info "Mengunduh image Docker siap pakai..."
-  if ! docker compose -f "$COMPOSE_FILE" pull; then
-    err "Gagal mengunduh image. Bila package GHCR masih privat, jalankan 'docker login ghcr.io' memakai PAT (read:packages) lalu jalankan ulang ./update.sh --init."
-    return 1
+  if [[ "$mode" == "source" ]]; then
+    info "Mode 'source' terdeteksi — membangun image & menjalankan seluruh 5 container dari source lokal..."
+    compose_exec_mode source up -d --build
+  else
+    info "Mengunduh image Docker siap pakai..."
+    if ! docker compose -f "$COMPOSE_FILE" pull; then
+      err "Gagal mengunduh image. Bila package GHCR masih privat, jalankan 'docker login ghcr.io' memakai PAT (read:packages) lalu jalankan ulang ./update.sh --init (atau gunakan --mode source bila repo di-clone)."
+      return 1
+    fi
+
+    info "Menjalankan seluruh 5 container..."
+    docker compose -f "$COMPOSE_FILE" up -d
   fi
 
-  info "Menjalankan seluruh 5 container..."
-  docker compose -f "$COMPOSE_FILE" up -d
-
   info "Menjalankan migrasi database & seeder awal..."
-  docker compose -f "$COMPOSE_FILE" exec -T app spmb migrate --force
-  docker compose -f "$COMPOSE_FILE" exec -T app spmb db:seed --force
+  compose_exec_mode "$mode" exec -T app spmb migrate --force
+  compose_exec_mode "$mode" exec -T app spmb db:seed --force
 
   info "Memeriksa kesehatan aplikasi (/up)..."
   wait_for_app_healthy || warn "Periksa log bila aplikasi belum berstatus healthy: docker compose logs --tail=40 app"
@@ -729,20 +959,21 @@ action_init_setup() {
 
 print_help() {
   cat <<'EOF'
-Portal Web SPMB — Terminal Updater (Zero-Clone Linux Docker)
+Portal Web SPMB — Terminal Updater Hybrid (Linux Docker: Zero-Clone / Source Build)
 
 Pemakaian:
   ./update.sh                 Otomatis jalankan Setup Wizard bila .env belum ada, atau menu updater
-  ./update.sh --init          Setup awal otomatis (APP_KEY, password DB/Redis, cek port, folder, pull, up, migrate & seed)
-  ./update.sh --smart         Smart Update (pull image + auto-backup DB + up -d + migrate)
-  ./update.sh --pull-only     Hanya docker compose pull tanpa menyentuh container
-  ./update.sh --apply-env     Validasi & terapkan .env (docker compose up -d)
-  ./update.sh --pin-tag TAG   Pindah / kunci versi image di .env (mis. 1.27.2)
+  ./update.sh --init          Setup awal otomatis (APP_KEY, password DB/Redis, cek port, folder, pull/build, up, migrate & seed)
+  ./update.sh --smart         Smart Update (otomatis GHCR pull atau git clone smart build + backup DB + migrate)
+  ./update.sh --pull-only     Unduh image terbaru (image) / git fetch & lihat commit baru (source)
+  ./update.sh --apply-env     Validasi & terapkan .env (docker compose up -d tanpa pull/build)
+  ./update.sh --pin-tag TAG   Pindah / kunci versi image di .env (mode image, mis. 1.28.0)
   ./update.sh --backup        Backup database pg_dump (.sql.gz) ke SPMB_BACKUPS_DIR
   ./update.sh --rollback      Rollback aman ke image sebelumnya
-  ./update.sh --status        Tampilkan versi aplikasi, image aktif & status container
+  ./update.sh --status        Tampilkan mode aktif, versi aplikasi, image/commit & status container
 
 Opsi tambahan:
+  --mode MODE       Pilih mode: auto (default, deteksi otomatis) | image (GHCR) | source (git clone)
   -y, --yes         Lewati konfirmasi interaktif
   -h, --help        Tampilkan bantuan ini
 EOF
@@ -750,27 +981,40 @@ EOF
 
 interactive_menu() {
   while true; do
-    local img_ref
+    local mode img_ref mode_label
+    mode="$(resolve_deploy_mode || printf 'image')"
     img_ref="$([[ -f "$DOCKER_ENV_FILE" ]] && configured_image_ref || printf 'belum diatur')"
+    if [[ "$mode" == "source" ]]; then
+      mode_label="source (git clone — build lokal)"
+    else
+      mode_label="image (zero-clone GHCR)"
+    fi
 
     printf '\n%s================================================================%s\n' "$C_CYAN" "$C_RESET"
-    printf '  %sPortal Web SPMB — Zero-Clone Docker Updater%s\n' "$C_BOLD" "$C_RESET"
+    printf '  %sPortal Web SPMB — Hybrid Smart Docker Updater%s\n' "$C_BOLD" "$C_RESET"
     printf '%s================================================================%s\n' "$C_CYAN" "$C_RESET"
+    printf '  Mode Aktif   : %s\n' "$mode_label"
     printf '  Image Target : %s\n' "$img_ref"
     printf '%s----------------------------------------------------------------%s\n' "$C_DIM" "$C_RESET"
-    printf '  [1] Smart Update (Pull + Auto-Backup DB + Up -d + Migrasi)\n'
-    printf '  [2] Hanya Pull Image Terbaru (tanpa sentuh container)\n'
+    if [[ "$mode" == "source" ]]; then
+      printf '  [1] Smart Update (Git Fetch + Klasifikasi + Auto-Backup DB + Build Bila Perlu)\n'
+      printf '  [2] Cek Commit Baru (git fetch tanpa sentuh file/container)\n'
+    else
+      printf '  [1] Smart Update (Pull + Auto-Backup DB + Up -d + Migrasi)\n'
+      printf '  [2] Hanya Pull Image Terbaru (tanpa sentuh container)\n'
+    fi
     printf '  [3] Terapkan Perubahan .env (config + up -d)\n'
-    printf '  [4] Pindah / Pin Versi Image (mis. 1.27.2 atau latest)\n'
+    printf '  [4] Pindah / Pin Versi Image GHCR (mis. 1.28.0 atau latest)\n'
     printf '  [5] Backup Database Sekarang (pg_dump -> SPMB_BACKUPS_DIR)\n'
     printf '  [6] Rollback ke Image Sebelumnya (aman, tanpa hapus data DB)\n'
-    printf '  [7] Cek Status, Versi & Container (Diagnostik Stack)\n'
+    printf '  [7] Cek Status, Mode, Versi & Container (Diagnostik Stack)\n'
     printf '  [8] Setup Awal Ulang / Cek Folder & Migrasi (--init)\n'
+    printf '  [9] Ganti Mode Sesi (auto / image / source)\n'
     printf '  [0] Keluar\n'
     printf '%s================================================================%s\n' "$C_CYAN" "$C_RESET"
 
     local choice
-    read -r -p "Pilih menu [0-8]: " choice
+    read -r -p "Pilih menu [0-9]: " choice
     case "$choice" in
       1) action_smart_update || true ;;
       2) action_pull_only || true ;;
@@ -780,12 +1024,23 @@ interactive_menu() {
       6) action_rollback || true ;;
       7) action_status || true ;;
       8) action_init_setup || true ;;
+      9)
+        local m
+        read -r -p "Masukkan mode sesi [auto / image / source]: " m
+        case "$m" in
+          auto|image|source)
+            DEPLOY_MODE_OVERRIDE="$m"
+            ok "Mode sesi diatur ke '${m}'."
+            ;;
+          *) warn "Mode tidak dikenal. Gunakan auto, image, atau source." ;;
+        esac
+        ;;
       0|q|Q)
         info "Keluar dari Terminal Updater."
         exit 0
         ;;
       *)
-        warn "Pilihan tidak dikenal. Masukkan angka 0 hingga 8."
+        warn "Pilihan tidak dikenal. Masukkan angka 0 hingga 9."
         ;;
     esac
   done
@@ -806,6 +1061,17 @@ main() {
         action="pin_tag"
         shift
         pin_tag_arg="${1:-}"
+        ;;
+      --mode)
+        shift
+        DEPLOY_MODE_OVERRIDE="${1:-}"
+        case "$DEPLOY_MODE_OVERRIDE" in
+          auto|image|source) ;;
+          *)
+            err "Nilai --mode harus: auto, image, atau source."
+            exit 1
+            ;;
+        esac
         ;;
       --backup) action="backup" ;;
       --rollback) action="rollback" ;;

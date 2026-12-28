@@ -270,6 +270,12 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
         dockerfile.contains("ARG SPMB_UID=1000") && dockerfile.contains("ARG SPMB_GID=1000"),
         "docker/Dockerfile must support configurable SPMB_UID and SPMB_GID for bind-mount permissions"
     );
+    assert!(
+        dockerfile.contains("pub fn _stub()")
+            && dockerfile.contains("touch src/lib.rs src/main.rs")
+            && dockerfile.contains("cargo build --release --locked"),
+        "docker/Dockerfile must pre-build dependencies in a cached layer before copying src/"
+    );
     for var in [
         "SPMB_STORAGE_DIR:-./data/storage",
         "SPMB_PG_DATA_DIR:-./data/postgres",
@@ -330,17 +336,20 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
     assert!(
         update_sh.contains("docker compose -f \"$COMPOSE_FILE\" pull")
             && update_sh.contains("COMPOSE_FILE=\"docker-compose.yml\"")
+            && update_sh.contains("BUILD_OVERRIDE_FILE=\"docker/docker-compose.build.yml\"")
             && update_sh.contains("DOCKER_ENV_FILE=\".env\"")
             && update_sh.contains("read_docker_env_var")
+            && update_sh.contains("resolve_deploy_mode")
+            && update_sh.contains("has_source_repo")
+            && update_sh.contains("classify_source_changes")
             && update_sh.contains("action_init_setup")
             && update_sh.contains("generate_app_key")
             && update_sh.contains("is_port_in_use")
             && update_sh.contains("action_pin_tag")
-            && !update_sh.contains("git pull")
             && !update_sh.contains("require_git_repo")
             && !update_sh.contains("source \"$DOCKER_ENV_FILE\"")
             && !update_sh.contains("source .env"),
-        "update.sh must operate in zero-clone image mode with smart --init wizard and no git dependency"
+        "update.sh must support hybrid auto-detect (zero-clone GHCR and smart source build) without requiring git"
     );
     let update_ps1 = std::fs::read_to_string("update-local.ps1")?;
     assert!(

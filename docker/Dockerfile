@@ -29,13 +29,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-COPY Cargo.toml Cargo.lock build.rs CHANGELOG.md ./
+# Pre-build dependencies in a cached Docker layer so code edits in src/ do not
+# recompile every crate from scratch (speeds up both GHCR CI and local git-clone builds).
+COPY Cargo.toml Cargo.lock build.rs ./
+RUN mkdir -p src \
+    && printf 'pub fn _stub() {}\n' > src/lib.rs \
+    && printf 'fn main() {}\n' > src/main.rs \
+    && cargo build --release --locked \
+    && rm -rf src target/release/spmb target/release/spmb.d \
+        target/release/deps/app-* target/release/deps/libapp-* target/release/deps/spmb-* \
+        target/release/.fingerprint/app-* target/release/.fingerprint/spmb-* \
+        target/release/build/spmb-*
+
+COPY CHANGELOG.md ./
 COPY database ./database
 COPY lang ./lang
 COPY src ./src
 COPY resources/views ./resources/views
 
-RUN cargo build --release --locked
+RUN touch src/lib.rs src/main.rs && cargo build --release --locked
 
 # Stage 3: Minimal Linux runtime image (single Rust binary + offline assets + lang)
 FROM debian:trixie-slim AS runtime

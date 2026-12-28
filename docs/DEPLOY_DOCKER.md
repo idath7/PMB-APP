@@ -62,7 +62,7 @@ Saat `.env` belum ada, `./update.sh` otomatis menjalankan **Setup Wizard (`--ini
 - Membuat folder `./data/*` beserta hak aksesnya otomatis.
 - Menjalankan `docker compose pull`, `docker compose up -d`, `spmb migrate --force`, `spmb db:seed --force`, lalu cek healthcheck `/up`.
 
-*(Kalau package GHCR masih privat, login sekali terlebih dulu: `echo "<GITHUB_PAT>" | docker login ghcr.io -u idath7 --password-stdin`. Jika ingin mengatur `.env` secara manual, ikuti Bagian 3–6 di bawah.)*
+*(Kalau package GHCR masih privat, login sekali terlebih dulu: `echo "<GITHUB_PAT>" | docker login ghcr.io -u idath7 --password-stdin`. Jika ingin mengatur `.env` secara manual, ikuti Bagian 3–6 di bawah. Jika VPS Anda berspesifikasi besar dan lebih suka `git clone` + build lokal tanpa menunggu GitHub Actions, cukup clone repositori lalu jalankan `./update.sh` — mode **`source`** terdeteksi otomatis, memakai cache dependensi Rust, dan melewati rebuild saat hanya docs/skrip berubah. Ganti mode kapan saja via `--mode image|source` atau `SPMB_DEPLOY_MODE=image|source` di `.env`.)*
 
 ---
 
@@ -243,20 +243,21 @@ Atur langsung di **Panel Admin → Pengaturan** lalu klik **Uji Koneksi**. (`OPE
 
 ## 9. Operasional Harian: Update, Ubah `.env`, Backup & Rollback
 
-### 9.1 Update Tanpa Git (`./update.sh`)
+### 9.1 Update Hybrid Otomatis (`./update.sh`)
 ```bash
 # Jalankan dari folder tempat docker-compose.yml & update.sh berada
 ./update.sh
 ```
-Atau via flag langsung:
-- `./update.sh --init` — setup awal otomatis (buat `.env` + kunci acak + folder data + pull + up + migrate + seed).
-- `./update.sh --smart` — pull image terbaru, otomatis backup PostgreSQL `.sql.gz` (rotasi 10 berkas) bila ada image baru, simpan jejak image sebelumnya, jalankan `up -d`, `spmb migrate --force`, lalu tunggu `/up` sehat.
-- `./update.sh --pull-only` — hanya `docker compose pull` tanpa menyentuh container.
+Mode **`auto`** otomatis memilih **`image`** (Zero-Clone GHCR tanpa Git) atau **`source`** (`git clone` build lokal via `docker/docker-compose.build.yml`). Atau via flag langsung:
+- `./update.sh --mode image|source` — paksa mode tertentu (default `auto`, juga menghormati `SPMB_DEPLOY_MODE` di `.env`).
+- `./update.sh --init` — setup awal otomatis (buat `.env` + kunci acak + folder data + pull/build + up + migrate + seed).
+- `./update.sh --smart` — mode `image`: pull image + auto-backup DB + `up -d` + migrate; mode `source`: `git fetch`, klasifikasi file berubah, skip rebuild untuk docs/skrip, auto-backup DB bila ada migrasi baru, `up -d --build`, migrate.
+- `./update.sh --pull-only` — mode `image`: `docker compose pull`; mode `source`: `git fetch` & daftar commit baru.
 - `./update.sh --apply-env` — terapkan perubahan `.env` (`docker compose up -d`).
-- `./update.sh --pin-tag 1.27.0` — pindah/kunci ke versi image spesifik.
+- `./update.sh --pin-tag 1.28.0` — pindah/kunci ke versi image spesifik (mode `image`).
 - `./update.sh --backup` — backup manual `pg_dump` `.sql.gz` ke `$SPMB_BACKUPS_DIR`.
 - `./update.sh --rollback` — rollback aman ke digest/tag image sebelumnya (dengan konfirmasi ketik `ROLLBACK`).
-- `./update.sh --status` — tampilkan versi aktif, image digest, dan status seluruh container.
+- `./update.sh --status` — tampilkan mode aktif, versi aplikasi, image/commit, dan status seluruh container.
 
 ### 9.2 Mengubah Konfigurasi `.env`
 **Jangan** memakai `docker compose restart` (tidak memuat ulang `.env`). Gunakan `./update.sh --apply-env` atau `docker compose up -d`.
