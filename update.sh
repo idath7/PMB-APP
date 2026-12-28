@@ -5,11 +5,13 @@
 # Cukup berada bersama `docker-compose.yml` dan `.env` (mis. di /opt/spmb).
 #
 # Pemakaian:
-#   ./update.sh                  # Menu interaktif lengkap
+#   ./update.sh                  # Otomatis jalankan Setup Wizard bila .env belum ada,
+#                                # atau buka menu updater bila sudah terpasang
+#   ./update.sh --init           # Setup awal otomatis (generate kunci, cek port, buat folder, pull, up, migrate & seed)
 #   ./update.sh --smart          # Smart Update (pull + auto-backup DB + up -d + migrate)
 #   ./update.sh --pull-only      # Hanya unduh image terbaru (tanpa sentuh container)
 #   ./update.sh --apply-env      # Terapkan perubahan .env (up -d tanpa pull)
-#   ./update.sh --pin-tag TAG    # Pindah/pin ke versi image tertentu (mis. 1.27.0)
+#   ./update.sh --pin-tag TAG    # Pindah/pin ke versi image tertentu (mis. 1.27.2)
 #   ./update.sh --backup         # Backup database pg_dump ke SPMB_BACKUPS_DIR
 #   ./update.sh --rollback       # Rollback aman ke image sebelumnya
 #   ./update.sh --status         # Cek versi aplikasi, image digest & status container
@@ -470,16 +472,272 @@ action_rollback() {
   ok "Rollback selesai! Versi aktif sekarang: $(running_app_version)"
 }
 
+generate_app_key() {
+  if command -v openssl >/dev/null 2>&1; then
+    printf 'base64:%s' "$(openssl rand -base64 32 | tr -d '\r\n')"
+  else
+    printf 'base64:%s' "$(head -c 32 /dev/urandom | base64 | tr -d '\r\n')"
+  fi
+}
+
+generate_hex_secret() {
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -hex 24 | tr -d '\r\n'
+  else
+    od -An -N24 -tx1 /dev/urandom | tr -d ' \r\n'
+  fi
+}
+
+is_port_in_use() {
+  local p="$1"
+  if command -v ss >/dev/null 2>&1; then
+    local listeners
+    listeners="$(ss -tlnH 2>/dev/null || true)"
+    printf '%s\n' "$listeners" | awk -v pat="(:|\\])${p}$" '$4 ~ pat { found=1 } END { exit (found ? 0 : 1) }' && return 0
+    return 1
+  fi
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -iTCP:"$p" -sTCP:LISTEN >/dev/null 2>&1 && return 0
+    return 1
+  fi
+  return 2
+}
+
+write_generated_env_file() {
+  local app_url="$1"
+  local app_port="$2"
+  local bind_host="$3"
+  local spmb_uid="$4"
+  local spmb_gid="$5"
+  local app_key="$6"
+  local pg_pass="$7"
+  local redis_pass="$8"
+
+  local template_url="https://raw.githubusercontent.com/idath7/PMB-APP/main/docker/.env.example"
+  local src_tmp=""
+  if [[ -f "docker/.env.example" ]]; then
+    src_tmp="docker/.env.example"
+  elif command -v curl >/dev/null 2>&1; then
+    src_tmp=".env.template.tmp.$$"
+    if ! curl -fsSL "$template_url" -o "$src_tmp" 2>/dev/null; then
+      rm -f "$src_tmp"
+      src_tmp=""
+    fi
+  fi
+
+  local out_tmp="${DOCKER_ENV_FILE}.tmp.$$"
+  if [[ -n "$src_tmp" && -f "$src_tmp" ]]; then
+    while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+      local line="${raw_line%$'\r'}"
+      case "$line" in
+        APP_KEY=*) printf 'APP_KEY=%s\n' "$app_key" ;;
+        APP_URL=*) printf 'APP_URL=%s\n' "$app_url" ;;
+        APP_BIND_HOST=*) printf 'APP_BIND_HOST=%s\n' "$bind_host" ;;
+        APP_PORT=*) printf 'APP_PORT=%s\n' "$app_port" ;;
+        SPMB_UID=*) printf 'SPMB_UID=%s\n' "$spmb_uid" ;;
+        SPMB_GID=*) printf 'SPMB_GID=%s\n' "$spmb_gid" ;;
+        POSTGRES_PASSWORD=*) printf 'POSTGRES_PASSWORD=%s\n' "$pg_pass" ;;
+        REDIS_PASSWORD=*) printf 'REDIS_PASSWORD=%s\n' "$redis_pass" ;;
+        *) printf '%s\n' "$line" ;;
+      esac
+    done < "$src_tmp" > "$out_tmp"
+    [[ "$src_tmp" == .env.template.tmp.* ]] && rm -f "$src_tmp"
+  else
+    cat > "$out_tmp" <<EOF
+SPMB_IMAGE=ghcr.io/idath7/pmb-app
+SPMB_IMAGE_TAG=latest
+SPMB_PULL_POLICY=missing
+CONTAINER_PREFIX=spmb
+DOCKER_RESTART_POLICY=unless-stopped
+TZ=Asia/Jakarta
+
+APP_NAME="Portal SPMB"
+APP_ENV=production
+APP_KEY=${app_key}
+APP_PREVIOUS_KEYS=
+APP_DEBUG=false
+APP_URL=${app_url}
+APP_LOCALE=id
+APP_FALLBACK_LOCALE=id
+BCRYPT_ROUNDS=12
+
+LOG_CHANNEL=stderr
+LOG_LEVEL=info
+LOG_FORMAT=text
+
+APP_BIND_HOST=${bind_host}
+APP_PORT=${app_port}
+CONTAINER_HOST=0.0.0.0
+CONTAINER_PORT=8080
+TRUSTED_PROXIES=127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1
+
+SPMB_UID=${spmb_uid}
+SPMB_GID=${spmb_gid}
+SPMB_STORAGE_DIR=./data/storage
+SPMB_PG_DATA_DIR=./data/postgres
+SPMB_REDIS_DATA_DIR=./data/redis
+SPMB_BACKUPS_DIR=./data/backups
+
+POSTGRES_DB=spmb
+POSTGRES_USER=spmb
+POSTGRES_PASSWORD=${pg_pass}
+POSTGRES_TZ=Asia/Jakarta
+DB_MAX_CONNECTIONS=20
+
+REDIS_PASSWORD=${redis_pass}
+REDIS_URL=
+
+SESSION_DRIVER=database
+CACHE_STORE=database
+QUEUE_CONNECTION=database
+NOTIFICATION_REALTIME_DRIVER=auto
+EOF
+  fi
+
+  mv "$out_tmp" "$DOCKER_ENV_FILE"
+  chmod 600 "$DOCKER_ENV_FILE" 2>/dev/null || true
+}
+
+action_init_setup() {
+  if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+    err "Pastikan Docker Engine & Docker Compose v2 sudah terpasang dan aktif."
+    return 1
+  fi
+  if [[ ! -f "$COMPOSE_FILE" ]]; then
+    err "File $COMPOSE_FILE belum ditemukan di $SCRIPT_DIR."
+    return 1
+  fi
+
+  if [[ -f "$DOCKER_ENV_FILE" ]]; then
+    warn "File $DOCKER_ENV_FILE sudah ada — tidak ditimpa."
+    if ! confirm_prompt "Tetap lanjut buat folder data, pull image, jalankan stack & migrasi memakai .env saat ini?"; then
+      info "Setup dibatalkan."
+      return 0
+    fi
+  else
+    printf '\n%s=== SETUP OTOMATIS PORTAL WEB SPMB ===%s\n' "$C_BOLD" "$C_RESET"
+    printf 'APP_KEY, password PostgreSQL, password Redis, dan folder data dibuat otomatis.\n\n'
+
+    local cur_uid cur_gid spmb_uid spmb_gid
+    cur_uid="$(id -u)"
+    cur_gid="$(id -g)"
+    if [[ "$cur_uid" -eq 0 ]]; then
+      spmb_uid=1000
+      spmb_gid=1000
+    else
+      spmb_uid="$cur_uid"
+      spmb_gid="$cur_gid"
+    fi
+
+    local app_url=""
+    while true; do
+      read -r -p "URL publik aplikasi (contoh https://spmb.sekolah.sch.id): " app_url
+      app_url="${app_url%/}"
+      if [[ "$app_url" =~ ^https?://[^[:space:]]+$ ]]; then
+        break
+      fi
+      warn "Masukkan URL valid diawali http:// atau https://"
+    done
+
+    local app_port=""
+    while true; do
+      read -r -p "Port aplikasi kosong di server (1024-65535): " app_port
+      if [[ ! "$app_port" =~ ^[0-9]+$ ]] || (( app_port < 1024 || app_port > 65535 )); then
+        warn "Masukkan angka port antara 1024 sampai 65535."
+        continue
+      fi
+      local port_rc=0
+      is_port_in_use "$app_port" || port_rc=$?
+      if [[ "$port_rc" -eq 0 ]]; then
+        warn "Port ${app_port} sedang dipakai aplikasi lain di server ini. Pilih port lain."
+        continue
+      fi
+      break
+    done
+
+    local bind_choice bind_host
+    printf '\nMode akses reverse proxy:\n'
+    printf '  [1] 0.0.0.0  — untuk Nginx Proxy Manager (container) atau akses IP/LAN langsung\n'
+    printf '  [2] 127.0.0.1 — lebih tertutup, khusus Nginx/Caddy yang terpasang di host yang sama\n'
+    read -r -p "Pilihan [1/2, default 1]: " bind_choice
+    if [[ "$bind_choice" == "2" ]]; then
+      bind_host="127.0.0.1"
+    else
+      bind_host="0.0.0.0"
+    fi
+
+    local app_key pg_pass redis_pass
+    app_key="$(generate_app_key)"
+    pg_pass="$(generate_hex_secret)"
+    redis_pass="$(generate_hex_secret)"
+
+    info "Membuat $DOCKER_ENV_FILE lengkap dengan kunci & password acak kuat..."
+    write_generated_env_file "$app_url" "$app_port" "$bind_host" "$spmb_uid" "$spmb_gid" "$app_key" "$pg_pass" "$redis_pass"
+    ok "$DOCKER_ENV_FILE berhasil dibuat (izin 600)."
+  fi
+
+  local storage_dir pg_dir redis_dir backups_dir uid gid
+  storage_dir="$(read_docker_env_var "SPMB_STORAGE_DIR" "$DOCKER_ENV_FILE" || true)"
+  pg_dir="$(read_docker_env_var "SPMB_PG_DATA_DIR" "$DOCKER_ENV_FILE" || true)"
+  redis_dir="$(read_docker_env_var "SPMB_REDIS_DATA_DIR" "$DOCKER_ENV_FILE" || true)"
+  backups_dir="$(read_docker_env_var "SPMB_BACKUPS_DIR" "$DOCKER_ENV_FILE" || true)"
+  uid="$(read_docker_env_var "SPMB_UID" "$DOCKER_ENV_FILE" || true)"
+  gid="$(read_docker_env_var "SPMB_GID" "$DOCKER_ENV_FILE" || true)"
+
+  storage_dir="${storage_dir:-./data/storage}"
+  pg_dir="${pg_dir:-./data/postgres}"
+  redis_dir="${redis_dir:-./data/redis}"
+  backups_dir="${backups_dir:-./data/backups}"
+  uid="${uid:-1000}"
+  gid="${gid:-1000}"
+
+  info "Menyiapkan folder data & hak akses (${uid}:${gid})..."
+  mkdir -p "$storage_dir" "$pg_dir" "$redis_dir" "$backups_dir"
+  if [[ "$(id -u)" -eq 0 ]]; then
+    chown -R "${uid}:${gid}" "$storage_dir" "$backups_dir"
+  fi
+  ok "Folder data siap: $storage_dir, $pg_dir, $redis_dir, $backups_dir"
+
+  ensure_compose_valid || return 1
+
+  info "Mengunduh image Docker siap pakai..."
+  if ! docker compose -f "$COMPOSE_FILE" pull; then
+    err "Gagal mengunduh image. Bila package GHCR masih privat, jalankan 'docker login ghcr.io' memakai PAT (read:packages) lalu jalankan ulang ./update.sh --init."
+    return 1
+  fi
+
+  info "Menjalankan seluruh 5 container..."
+  docker compose -f "$COMPOSE_FILE" up -d
+
+  info "Menjalankan migrasi database & seeder awal..."
+  docker compose -f "$COMPOSE_FILE" exec -T app spmb migrate --force
+  docker compose -f "$COMPOSE_FILE" exec -T app spmb db:seed --force
+
+  info "Memeriksa kesehatan aplikasi (/up)..."
+  wait_for_app_healthy || warn "Periksa log bila aplikasi belum berstatus healthy: docker compose logs --tail=40 app"
+
+  local final_url final_port
+  final_url="$(read_docker_env_var "APP_URL" "$DOCKER_ENV_FILE" || true)"
+  final_port="$(read_docker_env_var "APP_PORT" "$DOCKER_ENV_FILE" || true)"
+
+  printf '\n%s=== PORTAL WEB SPMB SIAP DIGUNAKAN ===%s\n' "$C_GREEN" "$C_RESET"
+  printf '  Akses Internal : http://127.0.0.1:%s\n' "${final_port:-?}"
+  printf '  URL Publik     : %s\n' "${final_url:-?}"
+  printf '  Login Panitia  : /panitia/auth  (superadmin@spmb.local / password)\n'
+  printf '  %sWAJIB segera ganti sandi superadmin lewat menu Profil!%s\n\n' "$C_YELLOW" "$C_RESET"
+}
+
 print_help() {
   cat <<'EOF'
 Portal Web SPMB — Terminal Updater (Zero-Clone Linux Docker)
 
 Pemakaian:
-  ./update.sh                 Buka menu interaktif
+  ./update.sh                 Otomatis jalankan Setup Wizard bila .env belum ada, atau menu updater
+  ./update.sh --init          Setup awal otomatis (APP_KEY, password DB/Redis, cek port, folder, pull, up, migrate & seed)
   ./update.sh --smart         Smart Update (pull image + auto-backup DB + up -d + migrate)
   ./update.sh --pull-only     Hanya docker compose pull tanpa menyentuh container
   ./update.sh --apply-env     Validasi & terapkan .env (docker compose up -d)
-  ./update.sh --pin-tag TAG   Pindah / kunci versi image di .env (mis. 1.27.0)
+  ./update.sh --pin-tag TAG   Pindah / kunci versi image di .env (mis. 1.27.2)
   ./update.sh --backup        Backup database pg_dump (.sql.gz) ke SPMB_BACKUPS_DIR
   ./update.sh --rollback      Rollback aman ke image sebelumnya
   ./update.sh --status        Tampilkan versi aplikasi, image aktif & status container
@@ -503,15 +761,16 @@ interactive_menu() {
     printf '  [1] Smart Update (Pull + Auto-Backup DB + Up -d + Migrasi)\n'
     printf '  [2] Hanya Pull Image Terbaru (tanpa sentuh container)\n'
     printf '  [3] Terapkan Perubahan .env (config + up -d)\n'
-    printf '  [4] Pindah / Pin Versi Image (mis. 1.27.0 atau latest)\n'
+    printf '  [4] Pindah / Pin Versi Image (mis. 1.27.2 atau latest)\n'
     printf '  [5] Backup Database Sekarang (pg_dump -> SPMB_BACKUPS_DIR)\n'
     printf '  [6] Rollback ke Image Sebelumnya (aman, tanpa hapus data DB)\n'
     printf '  [7] Cek Status, Versi & Container (Diagnostik Stack)\n'
+    printf '  [8] Setup Awal Ulang / Cek Folder & Migrasi (--init)\n'
     printf '  [0] Keluar\n'
     printf '%s================================================================%s\n' "$C_CYAN" "$C_RESET"
 
     local choice
-    read -r -p "Pilih menu [0-7]: " choice
+    read -r -p "Pilih menu [0-8]: " choice
     case "$choice" in
       1) action_smart_update || true ;;
       2) action_pull_only || true ;;
@@ -520,12 +779,13 @@ interactive_menu() {
       5) backup_database "spmb-cli" || true ;;
       6) action_rollback || true ;;
       7) action_status || true ;;
+      8) action_init_setup || true ;;
       0|q|Q)
         info "Keluar dari Terminal Updater."
         exit 0
         ;;
       *)
-        warn "Pilihan tidak dikenal. Masukkan angka 0 hingga 7."
+        warn "Pilihan tidak dikenal. Masukkan angka 0 hingga 8."
         ;;
     esac
   done
@@ -538,6 +798,7 @@ main() {
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --init) action="init" ;;
       --smart) action="smart" ;;
       --pull-only) action="pull" ;;
       --apply-env) action="apply_env" ;;
@@ -563,8 +824,18 @@ main() {
     shift
   done
 
+  if [[ -z "$action" && ! -f "$DOCKER_ENV_FILE" ]]; then
+    if [[ -f "$LEGACY_DOCKER_ENV_FILE" ]]; then
+      warn "Terdeteksi file lama $LEGACY_DOCKER_ENV_FILE tanpa $DOCKER_ENV_FILE di root."
+      warn "Pindahkan dengan: mv $LEGACY_DOCKER_ENV_FILE $DOCKER_ENV_FILE"
+    else
+      action="init"
+    fi
+  fi
+
   case "$action" in
     "") interactive_menu ;;
+    init) action_init_setup ;;
     smart) action_smart_update ;;
     pull) action_pull_only ;;
     apply_env) action_apply_env ;;

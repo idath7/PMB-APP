@@ -2,6 +2,13 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.27.2] - 2026-12-28
+
+### Ditambahkan
+- **Setup Wizard Otomatis di `./update.sh` (`--init`):**
+  - Saat `.env` belum ada di server, menjalankan `./update.sh` otomatis memandu setup singkat (cukup isi `APP_URL`, `APP_PORT` dengan cek bentrok port otomatis, dan mode akses reverse proxy).
+  - Otomatis membuat `APP_KEY`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, file `.env` (`chmod 600`), folder `./data/*` beserta hak aksesnya, lalu menjalankan `docker compose pull`, `up -d`, `spmb migrate --force`, `spmb db:seed --force`, dan verifikasi healthcheck `/up` tanpa perlu mengedit `.env` atau menjalankan `openssl` manual.
+
 ## [1.27.1] - 2026-12-28
 
 ### Diperbaiki

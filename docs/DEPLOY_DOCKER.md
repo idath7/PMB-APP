@@ -45,33 +45,28 @@ Arsitektur produksi:
 
 ---
 
-## 2. Ambil Hanya File yang Dibutuhkan Docker (Tanpa `git clone`)
+## 2. Deploy Cepat 1 Perintah (Setup Otomatis — Tanpa `git clone` & Tanpa `nano .env`)
 
-Buat satu folder khusus (mis. `/opt/spmb`), lalu unduh **hanya 3 file** yang dibutuhkan:
+Cukup buat 1 folder, unduh `docker-compose.yml` + `update.sh`, lalu jalankan `./update.sh`:
 
 ```bash
-sudo mkdir -p /opt/spmb
-sudo chown "$USER:$USER" /opt/spmb
-cd /opt/spmb
-
-# Unduh langsung dari GitHub (tanpa clone source code)
+mkdir -p /opt/spmb && cd /opt/spmb
 curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/docker-compose.yml -o docker-compose.yml
-curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/docker/.env.example -o .env
-curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/update.sh -o update.sh
-chmod +x update.sh
+curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/update.sh -o update.sh && chmod +x update.sh
+./update.sh
 ```
 
-> **Jika repositori / package GHCR bersifat privat:**
-> 1. Buat **Personal Access Token (classic)** di GitHub dengan scope `read:packages` (dan bila perlu `repo` untuk `curl`).
-> 2. Login Docker sekali di server:
->    ```bash
->    echo "<GITHUB_PAT>" | docker login ghcr.io -u idath7 --password-stdin
->    ```
-> 3. Atau salin manual 3 file (`docker-compose.yml`, `docker/.env.example` → rename `.env`, dan `update.sh`) lewat SFTP/SCP ke `/opt/spmb`.
+Saat `.env` belum ada, `./update.sh` otomatis menjalankan **Setup Wizard (`--init`)** yang:
+- Meminta **3 hal saja**: `APP_URL`, `APP_PORT` (dicek otomatis bentrok/tidaknya), dan mode reverse proxy (`0.0.0.0` / `127.0.0.1`).
+- Membuat **`APP_KEY`**, **`POSTGRES_PASSWORD`**, **`REDIS_PASSWORD`**, dan **`.env`** (`chmod 600`) secara otomatis.
+- Membuat folder `./data/*` beserta hak aksesnya otomatis.
+- Menjalankan `docker compose pull`, `docker compose up -d`, `spmb migrate --force`, `spmb db:seed --force`, lalu cek healthcheck `/up`.
+
+*(Kalau package GHCR masih privat, login sekali terlebih dulu: `echo "<GITHUB_PAT>" | docker login ghcr.io -u idath7 --password-stdin`. Jika ingin mengatur `.env` secara manual, ikuti Bagian 3–6 di bawah.)*
 
 ---
 
-## 3. Konfigurasi `.env` (Kendali Penuh Produksi)
+## 3. Konfigurasi `.env` Manual (Opsional — Kendali Penuh Produksi)
 
 ### 3.1 Hasilkan kredensial acak kuat
 ```bash
@@ -254,6 +249,7 @@ cd /opt/spmb
 ./update.sh
 ```
 Atau via flag langsung:
+- `./update.sh --init` — setup awal otomatis (buat `.env` + kunci acak + folder data + pull + up + migrate + seed).
 - `./update.sh --smart` — pull image terbaru, otomatis backup PostgreSQL `.sql.gz` (rotasi 10 berkas) bila ada image baru, simpan jejak image sebelumnya, jalankan `up -d`, `spmb migrate --force`, lalu tunggu `/up` sehat.
 - `./update.sh --pull-only` — hanya `docker compose pull` tanpa menyentuh container.
 - `./update.sh --apply-env` — terapkan perubahan `.env` (`docker compose up -d`).

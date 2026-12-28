@@ -6,7 +6,7 @@ Dirancang khusus untuk kebutuhan sekolah & madrasah dengan fokus pada **aset 100
 
 ---
 
-## Fitur Utama (`v1.27.1`)
+## Fitur Utama (`v1.27.2`)
 
 - **Portal Publik & CMS Dinamis (`/`)**
   - Hero slider, banner informasi, alur & periode pendaftaran, program unggulan, linimasa tahapan, FAQ, widget bantuan WhatsApp, dan kustomisasi tipografi (8 font web lokal + unggah font kustom `.woff2`/`.ttf`).
@@ -89,22 +89,13 @@ Server produksi **tidak perlu `git clone`** seluruh source code web. GitHub Acti
 ```bash
 mkdir -p /opt/spmb && cd /opt/spmb
 curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/docker-compose.yml -o docker-compose.yml
-curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/docker/.env.example -o .env
 curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/update.sh -o update.sh && chmod +x update.sh
-# Wajib isi: APP_KEY, APP_PORT, POSTGRES_PASSWORD (SPMB_*_DIR otomatis default ke ./data/*)
-nano .env
-
-mkdir -p data/storage data/backups data/postgres data/redis && chown -R 1000:1000 data/storage data/backups
-
-docker compose config
-docker compose pull
-docker compose up -d
-docker compose exec app spmb migrate --force
-docker compose exec app spmb db:seed --force
+./update.sh
 ```
+Saat `.env` belum ada, `./update.sh` otomatis menjalankan **Setup Wizard (`--init`)**: meminta `APP_URL` & `APP_PORT` (dicek otomatis bentrok/tidaknya), membuat `APP_KEY`, password PostgreSQL & Redis secara acak, menyiapkan `./data/*`, lalu menjalankan `pull`, `up -d`, `migrate`, dan `db:seed`.
 
 ### Terminal Updater Interaktif (Tanpa Git di Server Produksi)
-- **Server Produksi Linux Docker:** jalankan `./update.sh` (menu interaktif) atau langsung `./update.sh --smart`, `./update.sh --pull-only`, `./update.sh --apply-env`, `./update.sh --pin-tag 1.27.0`, `./update.sh --backup`, `./update.sh --rollback`, `./update.sh --status`. Smart Update otomatis membuat backup PostgreSQL `.sql.gz` ke `$SPMB_BACKUPS_DIR` saat image berubah sebelum `migrate --force`.
+- **Server Produksi Linux Docker:** jalankan `./update.sh` (menu interaktif / setup otomatis) atau langsung `./update.sh --init`, `./update.sh --smart`, `./update.sh --pull-only`, `./update.sh --apply-env`, `./update.sh --pin-tag 1.27.2`, `./update.sh --backup`, `./update.sh --rollback`, `./update.sh --status`. Smart Update otomatis membuat backup PostgreSQL `.sql.gz` ke `$SPMB_BACKUPS_DIR` saat image berubah sebelum `migrate --force`.
 - **Windows Lokal / FlyEnv:** jalankan `.\update-local.ps1` atau double-click `update-local.bat` (mendukung `-Smart`, `-PullOnly`, `-Rebuild`, `-MigrateOnly`, `-Status`).
 
 *(Build manual dari source tetap tersedia secara opsional lewat `docker compose -f docker-compose.yml -f docker/docker-compose.build.yml up -d --build`.)*

@@ -331,12 +331,15 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
             && update_sh.contains("COMPOSE_FILE=\"docker-compose.yml\"")
             && update_sh.contains("DOCKER_ENV_FILE=\".env\"")
             && update_sh.contains("read_docker_env_var")
+            && update_sh.contains("action_init_setup")
+            && update_sh.contains("generate_app_key")
+            && update_sh.contains("is_port_in_use")
             && update_sh.contains("action_pin_tag")
             && !update_sh.contains("git pull")
             && !update_sh.contains("require_git_repo")
             && !update_sh.contains("source \"$DOCKER_ENV_FILE\"")
             && !update_sh.contains("source .env"),
-        "update.sh must operate in zero-clone image mode without git dependency using root docker-compose.yml and root .env"
+        "update.sh must operate in zero-clone image mode with smart --init wizard and no git dependency"
     );
     let update_ps1 = std::fs::read_to_string("update-local.ps1")?;
     assert!(
