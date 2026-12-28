@@ -4,15 +4,23 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, applicant, auth, branding, notifications, preferences, profile, public_portal, welcome,
+    admin, applicant, auth, branding, initial_setup, notifications, preferences, profile, public_portal, welcome,
 };
 use crate::http::middleware::{
     redirect_if_admin_authenticated, redirect_if_applicant_authenticated, require_admin_auth, require_any_permission,
-    require_applicant_auth, require_permission,
+    require_applicant_auth, require_permission, require_setup_pending,
 };
 use crate::support::admin_auth;
 
 pub fn routes(route: &mut Router) {
+    // One-time initial Super Admin setup (auto-locks permanently once the first Super Admin exists)
+    route.with_head(Head::new().hidden_from_robots()).group(|route| {
+        route.get("/setup", initial_setup::show);
+        route
+            .post("/setup", initial_setup::store)
+            .middleware((require_setup_pending, Throttle::per_minute(10)));
+    });
+
     route.get("/", welcome::show);
     route
         .get("/robots.txt", public_portal::robots_txt)

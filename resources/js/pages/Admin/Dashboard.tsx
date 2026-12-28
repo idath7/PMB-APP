@@ -278,6 +278,111 @@ export default function Dashboard({
                 }
             />
 
+            {/* Clean Install Quick-Start Banner (tampil hanya saat belum ada Tahun Ajaran, Jurusan & Jalur) */}
+            {!activeYear && stats.total_majors === 0 && stats.total_tracks === 0 && (
+                <div
+                    className="mb-[24px] overflow-hidden rounded-[6px] border border-[#01a9ac]/30 bg-[var(--surface-card)]"
+                    style={{ boxShadow: 'var(--shadow-card)' }}
+                >
+                    <div className="h-1 w-full bg-gradient-to-r from-[#01a9ac] via-[#2dcee3] to-[#0ac282]" />
+                    <div className="p-5 sm:p-6">
+                        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                            <div>
+                                <h4 className="m-0 text-[15px] font-bold text-[var(--text-heading)]">
+                                    Siapkan Data Penerimaan Murid Baru
+                                </h4>
+                                <p className="mt-1 mb-0 text-[13px] text-[var(--text-muted)]">
+                                    Sistem siap digunakan dalam keadaan bersih. Lengkapi 4 langkah berikut sebelum
+                                    membuka pendaftaran untuk calon murid:
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                            {can('academic.manage') && (
+                                <Link
+                                    href="/admin/academic"
+                                    className="group flex items-start justify-between gap-3 rounded-[6px] border border-[var(--border-default)] bg-[var(--surface-canvas)] p-3.5 transition-colors hover:border-[#01a9ac]"
+                                >
+                                    <div className="min-w-0">
+                                        <div className="text-[11px] font-bold tracking-wider text-[#01a9ac] uppercase">
+                                            Langkah 1
+                                        </div>
+                                        <div className="mt-0.5 text-[13.5px] font-semibold text-[var(--text-heading)]">
+                                            Tahun Ajaran & Gelombang
+                                        </div>
+                                        <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                                            Buat tahun ajaran aktif dan jadwal buka pendaftaran.
+                                        </div>
+                                    </div>
+                                    <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[#01a9ac]" />
+                                </Link>
+                            )}
+
+                            {can('majors.manage') && (
+                                <Link
+                                    href="/admin/majors"
+                                    className="group flex items-start justify-between gap-3 rounded-[6px] border border-[var(--border-default)] bg-[var(--surface-canvas)] p-3.5 transition-colors hover:border-[#01a9ac]"
+                                >
+                                    <div className="min-w-0">
+                                        <div className="text-[11px] font-bold tracking-wider text-[#0ac282] uppercase">
+                                            Langkah 2
+                                        </div>
+                                        <div className="mt-0.5 text-[13.5px] font-semibold text-[var(--text-heading)]">
+                                            Jurusan / Program
+                                        </div>
+                                        <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                                            Tambahkan jurusan atau peminatan beserta kuotanya.
+                                        </div>
+                                    </div>
+                                    <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[#0ac282]" />
+                                </Link>
+                            )}
+
+                            {can('tracks.manage') && (
+                                <Link
+                                    href="/admin/tracks"
+                                    className="group flex items-start justify-between gap-3 rounded-[6px] border border-[var(--border-default)] bg-[var(--surface-canvas)] p-3.5 transition-colors hover:border-[#01a9ac]"
+                                >
+                                    <div className="min-w-0">
+                                        <div className="text-[11px] font-bold tracking-wider text-[#fe9365] uppercase">
+                                            Langkah 3
+                                        </div>
+                                        <div className="mt-0.5 text-[13.5px] font-semibold text-[var(--text-heading)]">
+                                            Jalur & Persyaratan
+                                        </div>
+                                        <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                                            Atur jalur masuk, syarat berkas, dan matriks kuota.
+                                        </div>
+                                    </div>
+                                    <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[#fe9365]" />
+                                </Link>
+                            )}
+
+                            {can('settings.manage') && (
+                                <Link
+                                    href="/admin/settings"
+                                    className="group flex items-start justify-between gap-3 rounded-[6px] border border-[var(--border-default)] bg-[var(--surface-canvas)] p-3.5 transition-colors hover:border-[#01a9ac]"
+                                >
+                                    <div className="min-w-0">
+                                        <div className="text-[11px] font-bold tracking-wider text-[#404E67] uppercase dark:text-[#94a3b8]">
+                                            Langkah 4
+                                        </div>
+                                        <div className="mt-0.5 text-[13.5px] font-semibold text-[var(--text-heading)]">
+                                            Profil, Logo & Portal
+                                        </div>
+                                        <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                                            Unggah logo, atur alur penerimaan, dan publikasikan portal.
+                                        </div>
+                                    </div>
+                                    <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[#01a9ac]" />
+                                </Link>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Row 1: 4 Signature Gradient KPI Cards — Fokus Data Calon Murid */}
             <div className="mb-[30px] grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4">
                 <KpiCard

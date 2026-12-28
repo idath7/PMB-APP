@@ -13,6 +13,13 @@ pub use spmb_master::spmb_master;
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
     rbac().await?;
+
+    // Production installs MUST remain 100% clean (no dummy accounts, no dummy master data).
+    // The first Super Admin account is created through the first-run setup flow (`/setup` or `spmb admin:setup`).
+    if laravel::config().app.env.is_production() {
+        return Ok(());
+    }
+
     spmb_master().await?;
 
     let super_admin =

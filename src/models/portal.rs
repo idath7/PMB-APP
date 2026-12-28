@@ -1532,11 +1532,70 @@ impl PortalContent {
     }
 
     pub async fn current() -> laravel::Result<Self> {
+        Self::current_for_env(laravel::config().app.env.is_production()).await
+    }
+
+    pub async fn current_for_env(clean_production: bool) -> laravel::Result<Self> {
         if let Some(content) = Self::query().order_by(Self::id.asc()).first().await? {
             return Ok(content);
         }
 
         let school = SchoolSetting::current().await?;
+
+        if clean_production {
+            return create!(PortalContent {
+                hero_badge: format!("Portal {}", school.app_name),
+                hero_title: format!("Penerimaan Murid Baru {}", school.school_name),
+                hero_subtitle: Some("Informasi jadwal, persyaratan, dan pendaftaran murid baru.".to_owned(),),
+                hero_cta_primary_label: "Daftar Sekarang".to_owned(),
+                hero_cta_secondary_label: "Cek Status & Pengumuman".to_owned(),
+                announcement_banner_enabled: false,
+                announcement_banner_type: "info".to_owned(),
+                show_stats_strip: true,
+                show_waves_section: true,
+                show_quotas_section: true,
+                show_tracks_section: true,
+                show_banners_section: false,
+                show_highlights_section: false,
+                show_flow_section: false,
+                show_faq_section: false,
+                portal_font_family: "open-sans".to_owned(),
+                portal_font_scale: "normal".to_owned(),
+                stats_card_style: "colorful".to_owned(),
+                show_quota_capacity: true,
+                topbar_enabled: true,
+                topbar_whatsapp: school.phone.clone(),
+                topbar_email: school.email.clone(),
+                navbar_autohide: true,
+                show_timeline_section: false,
+                timeline_section_title: "Linimasa Pelaksanaan SPMB".to_owned(),
+                timeline_items_json: Some(PortalTimelineItemList(Vec::new())),
+                helpdesk_enabled: false,
+                helpdesk_title: "Helpdesk Panitia SPMB".to_owned(),
+                helpdesk_subtitle: None,
+                helpdesk_whatsapp: school.phone.clone(),
+                helpdesk_prefill_message: Some(
+                    "Halo Panitia SPMB, saya ingin menanyakan informasi pendaftaran murid baru.".to_owned(),
+                ),
+                show_spotlight_info_section: false,
+                spotlight_flow_title: "Alur Pendaftaran".to_owned(),
+                spotlight_flow_steps_json: Some(PortalStringList(Vec::new())),
+                spotlight_notes_title: "Catatan Pendaftaran:".to_owned(),
+                spotlight_notes_items_json: Some(PortalStringList(Vec::new())),
+                spotlight_periods_title: "Periode Pendaftaran".to_owned(),
+                spotlight_periods_json: Some(PortalSpotlightPeriodList(Vec::new())),
+                show_featured_programs_section: false,
+                featured_programs_title: "Program Unggulan".to_owned(),
+                featured_programs_json: Some(PortalFeaturedProgramList(Vec::new())),
+                flow_steps_json: Some(PortalFlowStepList(Vec::new())),
+                highlights_json: Some(PortalHighlightList(Vec::new())),
+                faq_items_json: Some(PortalFaqItemList(Vec::new())),
+                contact_hours: None,
+                contact_whatsapp: school.phone.clone(),
+                footer_note: Some("Portal Sistem Pendaftaran Murid Baru".to_owned()),
+            })
+            .await;
+        }
 
         let default_steps = vec![
             PortalFlowStep {
@@ -1715,7 +1774,7 @@ impl PortalSlide {
             .get()
             .await?;
 
-        if !existing.is_empty() {
+        if !existing.is_empty() || laravel::config().app.env.is_production() {
             return Ok(existing);
         }
 
@@ -1789,7 +1848,7 @@ impl PortalSlide {
     }
 
     pub async fn active_list() -> laravel::Result<Vec<Self>> {
-        if !Self::query().exists().await? {
+        if !laravel::config().app.env.is_production() && !Self::query().exists().await? {
             let _ = Self::ensure_defaults().await?;
         }
 
@@ -1837,7 +1896,7 @@ impl PortalBanner {
             .get()
             .await?;
 
-        if !existing.is_empty() {
+        if !existing.is_empty() || laravel::config().app.env.is_production() {
             return Ok(existing);
         }
 
@@ -1877,7 +1936,7 @@ impl PortalBanner {
     }
 
     pub async fn active_list() -> laravel::Result<Vec<Self>> {
-        if !Self::query().exists().await? {
+        if !laravel::config().app.env.is_production() && !Self::query().exists().await? {
             let _ = Self::ensure_defaults().await?;
         }
 

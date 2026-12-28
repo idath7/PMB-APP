@@ -1094,9 +1094,9 @@ action_init_setup() {
     docker compose -f "$COMPOSE_FILE" up -d
   fi
 
-  info "Menjalankan migrasi database & seeder awal..."
+  info "Menjalankan migrasi database & data sistem inti (RBAC, tanpa data contoh)..."
   compose_exec_mode "$mode" exec -T app spmb migrate --force
-  compose_exec_mode "$mode" exec -T app spmb db:seed --force
+  compose_exec_mode "$mode" exec -T app spmb db:seed rbac --force
 
   info "Memeriksa kesehatan aplikasi (/up)..."
   wait_for_app_healthy || warn "Periksa log bila aplikasi belum berstatus healthy: docker compose logs --tail=40 app"
@@ -1105,11 +1105,12 @@ action_init_setup() {
   final_url="$(read_docker_env_var "APP_URL" "$DOCKER_ENV_FILE" || true)"
   final_port="$(read_docker_env_var "APP_PORT" "$DOCKER_ENV_FILE" || true)"
 
-  printf '\n%s=== PORTAL WEB SPMB SIAP DIGUNAKAN ===%s\n' "$C_GREEN" "$C_RESET"
+  printf '\n%s=== PORTAL WEB SPMB SIAP DIGUNAKAN (BERSIH TANPA DATA CONTOH) ===%s\n' "$C_GREEN" "$C_RESET"
   printf '  Akses Internal : http://127.0.0.1:%s\n' "${final_port:-?}"
   printf '  URL Publik     : %s\n' "${final_url:-?}"
-  printf '  Login Panitia  : /panitia/auth  (superadmin@spmb.local / password)\n'
-  printf '  %sWAJIB segera ganti sandi superadmin lewat menu Profil!%s\n\n' "$C_YELLOW" "$C_RESET"
+  printf '  Langkah Awal   : Buka alamat aplikasi di browser untuk membuat akun Super Admin pertama (/setup)\n'
+  printf '  Alternatif CLI : docker compose exec app spmb admin:setup\n'
+  printf '  %sHalaman /setup otomatis terkunci permanen setelah akun Super Admin pertama dibuat.%s\n\n' "$C_YELLOW" "$C_RESET"
 }
 
 action_self_update() {

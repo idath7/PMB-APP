@@ -3,8 +3,8 @@ use laravel::head::{Head, Media, OgType, Robots, TwitterCard};
 use laravel::{Application, inertia, model};
 
 use crate::http::middleware::{
-    HandleInertiaRequests, adaptive_inertia_history_encryption, app_security_headers, localize_app,
-    scope_admin_zone_auth, track_last_view,
+    HandleInertiaRequests, adaptive_inertia_history_encryption, app_security_headers, ensure_initial_setup,
+    localize_app, scope_admin_zone_auth, track_last_view,
 };
 use crate::models::User;
 use crate::routes;
@@ -115,6 +115,7 @@ pub fn configure() -> ApplicationBuilder {
             middleware.append(app_security_headers).web(|web| {
                 web.append(localize_app);
                 web.append(scope_admin_zone_auth);
+                web.append(ensure_initial_setup);
                 web.append(track_last_view);
                 web.append(inertia::middleware(HandleInertiaRequests));
                 web.append(adaptive_inertia_history_encryption);

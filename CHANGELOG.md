@@ -2,6 +2,19 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.30.0] - 2026-12-28
+
+### Ditambahkan
+- **Pengaturan Awal Super Admin & Instalasi Produksi 100% Bersih Tanpa Data Contoh:**
+  - Pada instalasi produksi baru (`APP_ENV=production`) yang belum memiliki akun Super Admin, akses pertama ke aplikasi otomatis diarahkan ke halaman **Pengaturan Awal Sistem (`/setup`)** untuk mengisi identitas sekolah/lembaga serta membuat akun Super Admin utama dengan validasi kata sandi kuat dan penguncian otomatis permanen setelah selesai.
+  - Menyediakan perintah terminal **`spmb admin:setup`** sebagai alternatif pembuatan akun Super Admin pertama melalui CLI.
+  - Menambahkan kartu panduan langkah awal di Dashboard Panel Administrasi yang tampil otomatis hanya saat Tahun Ajaran, Jurusan, dan Jalur masih kosong.
+
+### Diubah
+- **Penghapusan Total Akun & Data Contoh pada Mode Produksi:**
+  - Pada mode produksi, tidak ada lagi akun bawaan dengan kata sandi lemah (`superadmin@spmb.local`, `admin@spmb.local`, `verifikator@spmb.local`), tidak ada Tahun Ajaran/Gelombang/Jurusan/Jalur/Kuota contoh, serta tidak ada slide, banner, jadwal 2026, maupun program unggulan contoh pada portal publik.
+  - Setup otomatis `./update.sh --init` dan panduan deploy produksi kini hanya menyiapkan peran/hak akses inti dan formulir standar, lalu mengarahkan pengelola membuat akun Super Admin pertama.
+
 ## [1.29.3] - 2026-12-28
 
 ### Diperbaiki

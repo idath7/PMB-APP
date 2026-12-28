@@ -6,7 +6,7 @@ Dirancang khusus untuk kebutuhan sekolah & madrasah dengan fokus pada **aset 100
 
 ---
 
-## Fitur Utama (`v1.29.0`)
+## Fitur Utama (`v1.30.0`)
 
 - **Portal Publik & CMS Dinamis (`/`)**
   - Hero slider, banner informasi, alur & periode pendaftaran, program unggulan, linimasa tahapan, FAQ, widget bantuan WhatsApp, dan kustomisasi tipografi (8 font web lokal + unggah font kustom `.woff2`/`.ttf`).
@@ -94,7 +94,7 @@ curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/docker-compose.
 curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/update.sh -o update.sh && chmod +x update.sh
 ./update.sh
 ```
-Saat `.env` belum ada, `./update.sh` otomatis menjalankan **Setup Wizard (`--init`)**: meminta `APP_PORT` (dicek otomatis bentrok/tidaknya) dan `APP_URL` (tekan Enter untuk otomatis multi-domain tanpa mengulang port), membuat `APP_KEY`, password PostgreSQL & Redis secara acak, menyiapkan `./data/*`, lalu menjalankan `pull`/`build`, `up -d`, `migrate`, dan `db:seed`.
+Saat `.env` belum ada, `./update.sh` otomatis menjalankan **Setup Wizard (`--init`)**: meminta `APP_PORT` (dicek otomatis bentrok/tidaknya) dan `APP_URL` (tekan Enter untuk otomatis multi-domain tanpa mengulang port), membuat `APP_KEY`, password PostgreSQL & Redis secara acak, menyiapkan `./data/*`, lalu menjalankan `pull`/`build`, `up -d`, `migrate`, dan `db:seed rbac` (**bersih tanpa data contoh**). Saat alamat aplikasi pertama kali dibuka di browser, sistem otomatis menampilkan halaman pembuatan **akun Super Admin pertama (`/setup`)** yang langsung terkunci permanen setelah selesai (tersedia pula CLI `spmb admin:setup`).
 
 ### Terminal Updater Interaktif Hybrid
 - **Server Produksi Linux Docker (`./update.sh`):** mendukung `--mode auto|image|source`, `--init`, `--smart`, `--pull-only`, `--apply-env`, `--pin-tag 1.29.0`, `--backup`, `--rollback`, `--status`, `--self-update` (semua input interaktif mendukung `0` / `batal`). Smart Update otomatis membuat backup PostgreSQL `.sql.gz` ke `$SPMB_BACKUPS_DIR` sebelum `migrate --force`.

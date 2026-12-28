@@ -18,7 +18,7 @@ Prinsip utama:
 3. [Atur `.env` Manual (Opsional — Kendali Penuh)](#3-atur-env-manual-opsional--kendali-penuh)
 4. [Folder Data & Hak Akses (Jika Setup Manual)](#4-folder-data--hak-akses-jika-setup-manual)
 5. [Validasi & Jalankan Stack Secara Manual](#5-validasi--jalankan-stack-secara-manual)
-6. [Migrasi Database, Data Awal & Amankan Akun](#6-migrasi-database-data-awal--amankan-akun)
+6. [Migrasi Database, Data Sistem & Buat Akun Super Admin Pertama](#6-migrasi-database-data-sistem--buat-akun-super-admin-pertama)
 7. [Reverse Proxy HTTPS & Notifikasi Real-Time (NPM / Nginx / Caddy)](#7-reverse-proxy-https--notifikasi-real-time-npm--nginx--caddy)
 8. [Koneksi OpenWA (Host / LAN / Publik)](#8-koneksi-openwa-host--lan--publik)
 9. [Operasional Harian: Update, Ubah `.env`, Backup & Rollback](#9-operasional-harian-update-ubah-env-backup--rollback)
@@ -75,7 +75,8 @@ cd <nama-folder>
 - Meminta **3 hal saja**: `APP_PORT` (dicek otomatis bentrok/tidaknya), `APP_URL` (tekan **Enter** untuk mode otomatis multi-domain/multi-port tanpa perlu mengulang port, atau ketik domain tetap jika ingin mengunci 1 domain), dan mode akses reverse proxy (`0.0.0.0` / `127.0.0.1`).
 - Membuat **`APP_KEY`**, **`POSTGRES_PASSWORD`**, **`REDIS_PASSWORD`**, dan **`.env`** (`chmod 600`) otomatis.
 - Membuat folder data `./data/*` beserta hak aksesnya otomatis.
-- Menarik image GHCR (Jalur A) **atau** membangun image lokal (Jalur B), menjalankan 5 container, `spmb migrate --force`, `spmb db:seed --force`, lalu mengecek kesehatan `/up`.
+- Menarik image GHCR (Jalur A) **atau** membangun image lokal (Jalur B), menjalankan 5 container, `spmb migrate --force`, `spmb db:seed rbac --force` (bersih tanpa akun & data contoh), lalu mengecek kesehatan `/up`.
+- Buka alamat aplikasi di browser untuk langsung membuat **akun Super Admin pertama** (`/setup`), atau jalankan `docker compose exec app spmb admin:setup` di terminal.
 
 *(Bisa berpindah mode kapan saja lewat `--mode image` atau `--mode source`, atau `SPMB_DEPLOY_MODE=image|source` di `.env`.)*
 
@@ -193,19 +194,23 @@ curl -i "http://127.0.0.1:<PORT_KOSONG>/up"
 
 ---
 
-## 6. Migrasi Database, Data Awal & Amankan Akun
+## 6. Migrasi Database, Data Sistem & Buat Akun Super Admin Pertama
 
 ```bash
 docker compose exec app spmb migrate --force
-docker compose exec app spmb db:seed --force
+docker compose exec app spmb db:seed rbac --force
 ```
 
-Seeder awal (`database/seeders/mod.rs`) membuat 3 akun dengan sandi **`password`**:
-- `superadmin@spmb.local` — Super Admin
-- `admin@spmb.local` — Admin SPMB
-- `verifikator@spmb.local` — Verifikator Berkas
+Pada lingkungan produksi (`APP_ENV=production`), database disiapkan **100% bersih tanpa akun contoh dan tanpa data dummy** (tidak ada tahun ajaran, gelombang, jurusan, jalur, maupun konten contoh).
 
-Segera login di `<APP_URL>/panitia/auth`, **ganti sandi** lewat menu **Profil**, lalu sesuaikan atau nonaktifkan akun contoh lewat **Akun Panitia**.
+### Buat Akun Super Admin Pertama (Pilih Salah Satu Cara)
+1. **Lewat Browser (Direkomendasikan):** buka langsung alamat aplikasi Anda (mis. `https://spmb.sekolah.sch.id` atau `http://<IP_SERVER>:<APP_PORT>`). Aplikasi otomatis mengarahkan ke halaman **Pengaturan Awal Super Admin (`/setup`)** untuk mengisi identitas sekolah/lembaga serta akun Super Admin utama.
+2. **Lewat Terminal (Alternatif CLI):**
+   ```bash
+   docker compose exec app spmb admin:setup
+   ```
+
+Segera setelah akun Super Admin pertama dibuat, halaman `/setup` **otomatis terkunci secara permanen** dan Anda langsung masuk ke Panel Administrasi (`/admin`) dalam keadaan bersih untuk menyusun Tahun Ajaran, Gelombang, Jurusan, Jalur, dan Portal sesuai kebutuhan lembaga.
 
 ---
 

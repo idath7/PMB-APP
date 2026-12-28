@@ -2,6 +2,7 @@ pub mod admin;
 pub mod applicant;
 pub mod auth;
 pub mod branding;
+pub mod initial_setup;
 pub mod notifications;
 pub mod preferences;
 pub mod profile;

@@ -1,6 +1,7 @@
 mod backup_database;
 mod inspire;
 mod prune_notifications;
+mod setup_super_admin;
 
 use laravel::schedule::{self, Schedule};
 
