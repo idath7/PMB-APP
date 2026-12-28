@@ -1,0 +1,176 @@
+when:
+    - event: [push, pull_request]
+      path:
+          exclude:
+              - 'README.md'
+              - 'docs/**'
+    - event: [tag, manual]
+
+services:
+    - name: postgres
+      image: postgres:19-alpine
+      environment:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: laravel
+
+steps:
+    - name: rust-check
+      image: rust:1-slim-trixie
+      environment:
+          CARGO_TERM_COLOR: always
+          CARGO_INCREMENTAL: '0'
+          CARGO_HOME: /woodpecker-cache/cargo
+          DATABASE_URL: postgres://postgres:password@postgres:5432/laravel
+      commands:
+          - set -eu
+          - export CARGO_TARGET_DIR="/woodpecker-cache/target/${CI_REPO_NAME:-spmb}"
+          - export CARGO_BUILD_BUILD_DIR="$CARGO_TARGET_DIR"
+          - mkdir -p "$CARGO_HOME" "$CARGO_TARGET_DIR"
+          - apt-get update -qq
+          - apt-get install -y -qq --no-install-recommends pkg-config libssl-dev ca-certificates >/dev/null
+          - |
+              for i in $(seq 1 30); do
+                if bash -c 'exec 3<>/dev/tcp/postgres/5432' 2>/dev/null; then
+                  break
+                fi
+                sleep 1
+              done
+          - cargo fmt --check
+          - cargo clippy --all-targets -- -D warnings
+          - cargo test
+
+    - name: frontend-check
+      image: node:26-trixie-slim
+      environment:
+          NPM_CONFIG_CACHE: /woodpecker-cache/npm
+      commands:
+          - set -eu
+          - mkdir -p "$NPM_CONFIG_CACHE"
+          - npm ci
+          - npm run types:check
+          - npm run check
+          - npm run build
+
+    - name: publish-ghcr
+      image: docker:cli
+      depends_on:
+          - rust-check
+          - frontend-check
+      volumes:
+          - /var/run/docker.sock:/var/run/docker.sock
+      environment:
+          GHCR_USERNAME:
+              from_secret: ghcr_username
+          GHCR_TOKEN:
+              from_secret: ghcr_token
+      when:
+          - event: push
+            branch: main
+          - event: [tag, manual]
+      commands:
+          - set -eu
+          - apk add --no-cache git curl jq >/dev/null
+          - |
+              if [ -z "${GHCR_USERNAME:-}" ] || [ -z "${GHCR_TOKEN:-}" ]; then
+                echo "ERROR: Secret 'ghcr_username' dan 'ghcr_token' (PAT write:packages) wajib diisi di Woodpecker UI -> Settings -> Secrets." >&2
+                exit 1
+              fi
+          - |
+              repo_lower="$(printf '%s' "${CI_REPO}" | tr '[:upper:]' '[:lower:]')"
+              image="ghcr.io/${repo_lower}"
+              version="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)"
+              short_sha="$(printf '%s' "${CI_COMMIT_SHA}" | cut -c1-7)"
+
+              if [ -f .git/shallow ]; then
+                git fetch --unshallow >/dev/null 2>&1 || true
+              fi
+
+              docker_needed=false
+              if [ "${CI_PIPELINE_EVENT}" = "tag" ] || [ "${CI_PIPELINE_EVENT}" = "manual" ]; then
+                docker_needed=true
+              else
+                last_sha=""
+                token="$(curl -fsSL -u "${GHCR_USERNAME}:${GHCR_TOKEN}" \
+                  "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo_lower}:pull" 2>/dev/null \
+                  | jq -r '.token // empty' || true)"
+                if [ -n "$token" ]; then
+                  manifest="$(curl -fsSL -H "Authorization: Bearer ${token}" \
+                    -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+                    "https://ghcr.io/v2/${repo_lower}/manifests/latest" 2>/dev/null || true)"
+                  config_digest="$(printf '%s' "$manifest" | jq -r '.config.digest // empty' 2>/dev/null || true)"
+                  if [ -z "$config_digest" ] && [ -n "$manifest" ]; then
+                    child_digest="$(printf '%s' "$manifest" | jq -r '(.manifests[] | select(.platform.architecture=="amd64" and .platform.os=="linux") | .digest) // .manifests[0].digest // empty' 2>/dev/null | head -n 1 || true)"
+                    if [ -n "$child_digest" ]; then
+                      manifest="$(curl -fsSL -H "Authorization: Bearer ${token}" \
+                        -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+                        "https://ghcr.io/v2/${repo_lower}/manifests/${child_digest}" 2>/dev/null || true)"
+                      config_digest="$(printf '%s' "$manifest" | jq -r '.config.digest // empty' 2>/dev/null || true)"
+                    fi
+                  fi
+                  if [ -n "$config_digest" ]; then
+                    last_sha="$(curl -fsSL -H "Authorization: Bearer ${token}" \
+                      "https://ghcr.io/v2/${repo_lower}/blobs/${config_digest}" 2>/dev/null \
+                      | jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' 2>/dev/null || true)"
+                  fi
+                fi
+
+                if [ -z "$last_sha" ] || ! git cat-file -e "${last_sha}^{commit}" 2>/dev/null; then
+                  echo "Revisi GHCR :latest belum terdeteksi di git ('${last_sha:-kosong}') -> wajib build & publish."
+                  docker_needed=true
+                else
+                  echo "Membandingkan GHCR :latest ($(printf '%s' "$last_sha" | cut -c1-7)) -> HEAD (${short_sha})..."
+                  changed="$(git diff --name-only "$last_sha" "${CI_COMMIT_SHA}")"
+                  while IFS= read -r f; do
+                    [ -z "$f" ] && continue
+                    case "$f" in
+                      src/*|resources/*|public/*|database/*|lang/*|Cargo.toml|Cargo.lock|build.rs|CHANGELOG.md|package.json|package-lock.json|.npmrc|vite.config.ts|tsconfig.json|docker/Dockerfile|.dockerignore)
+                        docker_needed=true
+                        break
+                        ;;
+                    esac
+                  done <<EOF_CHANGED
+              ${changed}
+              EOF_CHANGED
+                fi
+              fi
+
+              if [ "$docker_needed" != "true" ]; then
+                echo "Tidak ada perubahan file aplikasi/Docker sejak image live GHCR :latest — melewati build Docker."
+                exit 0
+              fi
+
+              printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USERNAME}" --password-stdin
+              trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+
+              set -- -t "${image}:latest" -t "${image}:sha-${short_sha}"
+              if [ -n "$version" ]; then
+                set -- "$@" -t "${image}:${version}"
+              fi
+              if [ "${CI_PIPELINE_EVENT}" = "tag" ] && [ -n "${CI_COMMIT_TAG:-}" ]; then
+                clean_tag="${CI_COMMIT_TAG#v}"
+                set -- "$@" -t "${image}:${clean_tag}"
+              fi
+
+              DOCKER_BUILDKIT=1 docker build \
+                --platform linux/amd64 \
+                --file docker/Dockerfile \
+                --build-arg SPMB_UID=1000 \
+                --build-arg SPMB_GID=1000 \
+                --label "org.opencontainers.image.source=https://github.com/${CI_REPO}" \
+                --label "org.opencontainers.image.revision=${CI_COMMIT_SHA}" \
+                --label "org.opencontainers.image.version=${version:-latest}" \
+                "$@" .
+
+              docker push "${image}:latest"
+              docker push "${image}:sha-${short_sha}"
+              if [ -n "$version" ]; then
+                docker push "${image}:${version}"
+              fi
+              if [ "${CI_PIPELINE_EVENT}" = "tag" ] && [ -n "${CI_COMMIT_TAG:-}" ]; then
+                clean_tag="${CI_COMMIT_TAG#v}"
+                docker push "${image}:${clean_tag}"
+              fi
+
+              docker image prune -f || true
+              echo "Berhasil terbit ke ${image} (v${version:-latest}, sha-${short_sha})."
