@@ -1,7 +1,7 @@
 # ==============================================================================
 # Portal Web SPMB — Linux Docker Compose Stack (Zero-Clone Production)
 # Server produksi TIDAK perlu `git clone` seluruh source code web!
-# Cukup letakkan 2 file di folder server (mis. /opt/spmb):
+# Cukup letakkan 2 file di folder deploy mana saja pilihan Anda:
 #   1. docker-compose.yml
 #   2. .env  (salin dari docker/.env.example)
 #   (+ opsional update.sh untuk update/backup/rollback interaktif)

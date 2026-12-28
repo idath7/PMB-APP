@@ -2,7 +2,7 @@
 # ==============================================================================
 # Portal Web SPMB — Terminal Updater Interaktif (Zero-Clone Linux Docker)
 # Tidak memerlukan `git clone` atau source code di server produksi!
-# Cukup berada bersama `docker-compose.yml` dan `.env` (mis. di /opt/spmb).
+# Cukup berada bersama `docker-compose.yml` dan `.env` di folder deploy pilihan Anda.
 #
 # Pemakaian:
 #   ./update.sh                  # Otomatis jalankan Setup Wizard bila .env belum ada,

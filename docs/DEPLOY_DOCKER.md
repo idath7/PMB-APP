@@ -6,7 +6,7 @@ Arsitektur produksi:
 - **Zero-Clone (Pre-Built Image GHCR):** server hanya menyimpan **`docker-compose.yml`**, **`.env`**, dan opsional **`update.sh`** — tidak ada `src/`, `resources/`, `tests/`, `node_modules/`, maupun skrip Windows di server produksi.
 - **100% Aset Offline di Dalam Image:** bundle frontend, font lokal, bahasa Indonesia, dan binary Rust sudah dibundel otomatis oleh GitHub Actions (`.github/workflows/docker-publish.yml`, platform `linux/amd64`).
 - **Base Image Up-to-Date & Active LTS:** `node:26-trixie-slim`, `rust:1-slim-trixie`, `debian:trixie-slim` + `libssl3t64`, `postgres:19-alpine`, `redis:8-alpine`.
-- **Standar Lokasi `.env` Root:** `docker-compose.yml` dan `.env` berada sebaris di folder aplikasi (mis. `/opt/spmb`).
+- **Standar Lokasi `.env` Root:** `docker-compose.yml` dan `.env` berada sebaris di folder aplikasi mana saja pilihan Anda (tidak terikat ke path tertentu).
 - **Isolasi Port Anti-Konflik:** `postgres` & `redis` terkunci di jaringan internal `data: internal: true` tanpa port host; hanya container `app` yang membuka 1 port bebas `APP_PORT`.
 
 ---
@@ -14,7 +14,7 @@ Arsitektur produksi:
 ## Daftar Isi
 
 1. [Prasyarat Server & Arsitektur Stack](#1-prasyarat-server--arsitektur-stack)
-2. [Ambil Hanya File yang Dibutuhkan Docker (Tanpa `git clone`)](#2-ambil-hanya-file-yang-dibutuhkan-docker-tanpa-git-clone)
+2. [Deploy Cepat 1 Perintah (Setup Otomatis)](#2-deploy-cepat-1-perintah-setup-otomatis--tanpa-git-clone--tanpa-nano-env)
 3. [Konfigurasi `.env` (Kendali Penuh Produksi)](#3-konfigurasi-env-kendali-penuh-produksi)
 4. [Siapkan Folder Bind Mount Host & Hak Akses](#4-siapkan-folder-bind-mount-host--hak-akses)
 5. [Validasi, Pull Image & Jalankan Stack](#5-validasi-pull-image--jalankan-stack)
@@ -47,10 +47,10 @@ Arsitektur produksi:
 
 ## 2. Deploy Cepat 1 Perintah (Setup Otomatis — Tanpa `git clone` & Tanpa `nano .env`)
 
-Cukup buat 1 folder, unduh `docker-compose.yml` + `update.sh`, lalu jalankan `./update.sh`:
+Cukup masuk ke **folder deploy mana saja pilihan Anda**, unduh `docker-compose.yml` + `update.sh`, lalu jalankan `./update.sh`:
 
 ```bash
-mkdir -p /opt/spmb && cd /opt/spmb
+# Jalankan di folder deploy mana saja pilihan Anda (bebas nama & lokasi folder)
 curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/docker-compose.yml -o docker-compose.yml
 curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/update.sh -o update.sh && chmod +x update.sh
 ./update.sh
@@ -245,7 +245,7 @@ Atur langsung di **Panel Admin → Pengaturan** lalu klik **Uji Koneksi**. (`OPE
 
 ### 9.1 Update Tanpa Git (`./update.sh`)
 ```bash
-cd /opt/spmb
+# Jalankan dari folder tempat docker-compose.yml & update.sh berada
 ./update.sh
 ```
 Atau via flag langsung:

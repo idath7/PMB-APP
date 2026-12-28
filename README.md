@@ -87,7 +87,7 @@ Server produksi **tidak perlu `git clone`** seluruh source code web. GitHub Acti
 - Data persisten dipetakan dinamis ke folder host Linux melalui `SPMB_STORAGE_DIR`, `SPMB_PG_DATA_DIR` (mount resmi PG 18/19+ `/var/lib/postgresql`), `SPMB_REDIS_DATA_DIR`, dan `SPMB_BACKUPS_DIR`.
 
 ```bash
-mkdir -p /opt/spmb && cd /opt/spmb
+# Jalankan di folder deploy mana saja pilihan Anda (tidak terikat nama/lokasi folder tertentu)
 curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/docker-compose.yml -o docker-compose.yml
 curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/update.sh -o update.sh && chmod +x update.sh
 ./update.sh
