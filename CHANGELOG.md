@@ -2,6 +2,25 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.31.0] - 2026-12-29
+
+### Ditambahkan
+- **Relasi Fleksibel Gelombang ↔ Jalur Pendaftaran (`wave_tracks`):**
+  - Menambahkan tabel pivot `wave_tracks` (PostgreSQL 19+) beserta validasi penuh di pendaftaran calon murid, input siswa manual panitia, pembuatan draf otomatis saat registrasi akun, dan Matriks Kuota.
+  - Pada modal **Tambah/Edit Jalur**, panitia dapat membiarkan jalur berlaku untuk **Semua Gelombang** (default fleksibel) atau membatasinya pada gelombang tertentu saja.
+  - Tabel Gelombang di panel administrasi, daftar Jalur, serta kartu Jadwal Gelombang di Portal Publik kini langsung menampilkan keterkaitan Gelombang ↔ Jalur; dropdown Jalur di formulir pendaftaran otomatis tersaring sesuai Gelombang yang dipilih.
+- **Kontrol Terpadu Layanan Cek Status & Pengumuman Publik di Pengaturan Alur:**
+  - Saklar **Layanan Cek Status & Pengumuman Publik** kini tersedia langsung di **Pengaturan → Alur Penerimaan** (tersinkron 2 arah dengan Kelola Halaman Portal) dan terhubung otomatis dengan preset alur (**Terima Langsung** / **Otomatis Diterima** menonaktifkan seleksi & pengumuman publik secara bawaan; **Seleksi & Perangkingan** mengaktifkannya).
+
+### Diperbaiki
+- **Penyelarasan Otomatis Fitur Pengumuman Publik pada Instalasi Bersih:**
+  - Instalasi produksi baru dan migrasi instalasi produksi `v1.30.0` yang tidak mengaktifkan Modul Seleksi maupun tanggal pengumuman gelombang kini otomatis menonaktifkan widget **Cek Status & Hasil Seleksi** di beranda portal publik sehingga tidak muncul tanpa diaktifkan.
+  - Ketika fitur cek status publik diaktifkan tanpa Modul Seleksi, seluruh judul, tombol, dan status pada Hero, Navbar, Helpdesk, dan halaman `/cek-status` menggunakan bahasa **Cek Status Pendaftaran** (tanpa istilah *Hasil Seleksi* / *Lolos Seleksi*).
+- **Standardisasi Bahasa Antarmuka Profesional & Penghapusan Label Teknis:**
+  - Menghapus seluruh nama stack teknologi internal dari footer panel administrasi dan halaman autentikasi (hanya menampilkan hak cipta sekolah dan tombol versi aplikasi).
+  - Merapikan menu sidebar menjadi **`Tahun Ajaran & Gelombang`** serta **`Pembayaran`** (tidak lagi terpotong `Pembayaran (Opsi...` dan bebas label internal `(Opsional)`).
+  - Menyeragamkan istilah **`Biaya Pendaftaran`** (menggantikan inkonsistensi *Biaya Formulir*), label **`Gratis`**, serta **`Jalur Pendaftaran`** di seluruh panel administrasi, portal pendaftar, autentikasi, dan portal publik.
+
 ## [1.30.2] - 2026-12-29
 
 ### Diubah

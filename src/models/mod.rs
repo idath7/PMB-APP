@@ -33,6 +33,6 @@ pub use settings::{
 };
 pub use spmb::{
     AcademicYear, AdmissionTrack, AdmissionWave, Major, TrackDocumentRequirement, TrackMajorQuota,
-    TrackScoringComponent,
+    TrackScoringComponent, WaveTrack,
 };
 pub use user::{User, UserFactory};

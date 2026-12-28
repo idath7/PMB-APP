@@ -1,4 +1,4 @@
-import { Cpu, Tag } from 'lucide-react';
+import { Tag } from 'lucide-react';
 
 interface AdminEngineFooterProps {
     schoolName: string;
@@ -7,8 +7,6 @@ interface AdminEngineFooterProps {
     variant?: 'panel' | 'auth';
     onOpenChangelog?: () => void;
 }
-
-const ENGINE_STACK = 'Laravel Rust · React · TypeScript · PostgreSQL';
 
 export function AdminEngineFooter({
     schoolName,
@@ -26,10 +24,12 @@ export function AdminEngineFooter({
                     © {year} <strong className="font-semibold text-[#334155] dark:text-[#e2e8f0]">{schoolName}</strong>
                     {appName ? ` · ${appName}` : ''} · Hak cipta dilindungi.
                 </span>
-                <span className="inline-flex flex-wrap items-center justify-center gap-1.5 rounded-full border border-[#404E67]/12 bg-white/75 px-3 py-1 font-medium text-[#404E67] backdrop-blur-xs dark:border-white/10 dark:bg-[#1e2736]/80 dark:text-[#cbd5e1]">
-                    <Cpu className="h-3.5 w-3.5 shrink-0 text-[#01a9ac]" />
-                    <span>Ditenagai oleh {ENGINE_STACK}</span>
-                </span>
+                {appVersion && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#404E67]/12 bg-white/75 px-2.5 py-0.5 font-semibold text-[#01a9ac] backdrop-blur-xs dark:border-white/10 dark:bg-[#1e2736]/80">
+                        <Tag className="h-3 w-3 shrink-0" />
+                        <span>v{appVersion}</span>
+                    </span>
+                )}
             </footer>
         );
     }
@@ -42,17 +42,13 @@ export function AdminEngineFooter({
                     {appName ? ` · ${appName}` : ''} · Hak cipta dilindungi.
                 </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-end">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)]">
-                        <Cpu className="h-3.5 w-3.5 shrink-0 text-[#01a9ac]" />
-                        <span>{ENGINE_STACK}</span>
-                    </span>
-                    {appVersion &&
-                        (onOpenChangelog ? (
+                {appVersion && (
+                    <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-end">
+                        {onOpenChangelog ? (
                             <button
                                 type="button"
                                 onClick={onOpenChangelog}
-                                title="Lihat Riwayat Perubahan"
+                                title="Lihat Riwayat Pembaruan"
                                 className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-1 text-[11px] font-semibold text-[#01a9ac] transition-colors hover:border-[#01a9ac]"
                             >
                                 <Tag className="h-3 w-3 shrink-0" />
@@ -62,8 +58,9 @@ export function AdminEngineFooter({
                             <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-1 text-[11px] font-semibold text-[#01a9ac]">
                                 v{appVersion}
                             </span>
-                        ))}
-                </div>
+                        )}
+                    </div>
+                )}
             </div>
         </footer>
     );

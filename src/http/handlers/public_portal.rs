@@ -145,19 +145,27 @@ pub async fn check_status(Query(query): Query<StatusSearchQuery>, request: Reque
         None
     };
 
-    let status_title = if announcement_enabled {
+    let selection_enabled = school.effective_admission_config().selection_module_enabled;
+    let status_title = if announcement_enabled && selection_enabled {
         "Cek Status & Pengumuman Seleksi"
+    } else if announcement_enabled {
+        "Cek Status Pendaftaran"
     } else {
-        "Cek Jadwal & Informasi Gelombang"
+        "Informasi Jadwal & Gelombang Pendaftaran"
     };
-    let status_desc = if announcement_enabled {
+    let status_desc = if announcement_enabled && selection_enabled {
         format!(
             "Pantau status verifikasi berkas dan pengumuman hasil seleksi SPMB {}.",
             school.school_name.trim()
         )
+    } else if announcement_enabled {
+        format!(
+            "Pantau status pendaftaran dan verifikasi berkas SPMB {}.",
+            school.school_name.trim()
+        )
     } else {
         format!(
-            "Lihat jadwal dan tahapan gelombang pendaftaran SPMB {}.",
+            "Lihat jadwal dan informasi pendaftaran SPMB {}.",
             school.school_name.trim()
         )
     };
@@ -186,6 +194,7 @@ pub async fn check_status(Query(query): Query<StatusSearchQuery>, request: Reque
             portalChrome => portal_chrome,
             activeYear => active_year,
             announcementEnabled => announcement_enabled,
+            selectionEnabled => selection_enabled,
             waves => waves,
             query => search_term,
             result => result,

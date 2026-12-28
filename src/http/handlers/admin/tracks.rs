@@ -9,7 +9,9 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::actions::rbac;
-use crate::models::{AcademicYear, AdmissionTrack, TrackDocumentRequirement, TrackScoringComponent, User};
+use crate::models::{
+    AcademicYear, AdmissionTrack, AdmissionWave, TrackDocumentRequirement, TrackScoringComponent, User, WaveTrack,
+};
 
 #[laravel::query]
 pub struct TrackFilter {
@@ -37,10 +39,20 @@ pub struct AdmissionTrackInput {
     pub is_active: bool,
     #[serde(default)]
     pub sort_order: i32,
+    #[serde(default)]
+    pub wave_ids: Vec<u64>,
 }
 
 fn default_true() -> bool {
     true
+}
+
+#[derive(Serialize)]
+struct WaveOption {
+    id: u64,
+    code: String,
+    name: String,
+    status: String,
 }
 
 #[derive(Serialize)]
@@ -55,6 +67,7 @@ struct TrackWithConfig {
     is_free_override: bool,
     is_active: bool,
     sort_order: i32,
+    wave_ids: Vec<u64>,
     documents: Vec<TrackDocumentRequirement>,
     scoring_components: Vec<TrackScoringComponent>,
 }
@@ -71,41 +84,50 @@ pub async fn index(Query(filters): Query<TrackFilter>) -> laravel::Result<Page> 
         .or_else(|| academic_years.iter().find(|y| y.is_active).map(|y| y.id))
         .or_else(|| academic_years.first().map(|y| y.id));
 
-    let tracks = if let Some(year_id) = selected_year_id {
-        AdmissionTrack::query()
-            .filter(AdmissionTrack::academic_year_id.eq(year_id))
-            .order_by(AdmissionTrack::sort_order.asc())
-            .order_by(AdmissionTrack::id.asc())
-            .get()
-            .await?
+    let (tracks, waves) = if let Some(year_id) = selected_year_id {
+        tokio::try_join!(
+            AdmissionTrack::query()
+                .filter(AdmissionTrack::academic_year_id.eq(year_id))
+                .order_by(AdmissionTrack::sort_order.asc())
+                .order_by(AdmissionTrack::id.asc())
+                .get(),
+            AdmissionWave::query()
+                .filter(AdmissionWave::academic_year_id.eq(year_id))
+                .order_by(AdmissionWave::registration_start_date.asc())
+                .order_by(AdmissionWave::id.asc())
+                .get(),
+        )?
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
 
     let track_ids: Vec<u64> = tracks.iter().map(|t| t.id).collect();
     let mut docs_map: HashMap<u64, Vec<TrackDocumentRequirement>> = HashMap::new();
     let mut scores_map: HashMap<u64, Vec<TrackScoringComponent>> = HashMap::new();
+    let mut wave_links_map: HashMap<u64, Vec<u64>> = HashMap::new();
 
     if !track_ids.is_empty() {
-        for doc in TrackDocumentRequirement::query()
-            .filter(TrackDocumentRequirement::track_id.is_in(&track_ids))
-            .order_by(TrackDocumentRequirement::sort_order.asc())
-            .order_by(TrackDocumentRequirement::id.asc())
-            .get()
-            .await?
-        {
+        let (docs, scores, wave_links) = tokio::try_join!(
+            TrackDocumentRequirement::query()
+                .filter(TrackDocumentRequirement::track_id.is_in(&track_ids))
+                .order_by(TrackDocumentRequirement::sort_order.asc())
+                .order_by(TrackDocumentRequirement::id.asc())
+                .get(),
+            TrackScoringComponent::query()
+                .filter(TrackScoringComponent::track_id.is_in(&track_ids))
+                .order_by(TrackScoringComponent::tie_breaker_priority.asc())
+                .order_by(TrackScoringComponent::id.asc())
+                .get(),
+            WaveTrack::wave_ids_by_track(&track_ids),
+        )?;
+
+        for doc in docs {
             docs_map.entry(doc.track_id).or_default().push(doc);
         }
-
-        for comp in TrackScoringComponent::query()
-            .filter(TrackScoringComponent::track_id.is_in(&track_ids))
-            .order_by(TrackScoringComponent::tie_breaker_priority.asc())
-            .order_by(TrackScoringComponent::id.asc())
-            .get()
-            .await?
-        {
+        for comp in scores {
             scores_map.entry(comp.track_id).or_default().push(comp);
         }
+        wave_links_map = wave_links;
     }
 
     let items: Vec<TrackWithConfig> = tracks
@@ -113,6 +135,7 @@ pub async fn index(Query(filters): Query<TrackFilter>) -> laravel::Result<Page> 
         .map(|track| {
             let documents = docs_map.remove(&track.id).unwrap_or_default();
             let scoring_components = scores_map.remove(&track.id).unwrap_or_default();
+            let wave_ids = wave_links_map.remove(&track.id).unwrap_or_default();
             TrackWithConfig {
                 id: track.id,
                 academic_year_id: track.academic_year_id,
@@ -124,9 +147,20 @@ pub async fn index(Query(filters): Query<TrackFilter>) -> laravel::Result<Page> 
                 is_free_override: track.is_free_override,
                 is_active: track.is_active,
                 sort_order: track.sort_order,
+                wave_ids,
                 documents,
                 scoring_components,
             }
+        })
+        .collect();
+
+    let wave_options: Vec<WaveOption> = waves
+        .into_iter()
+        .map(|w| WaveOption {
+            id: w.id,
+            code: w.code,
+            name: w.name,
+            status: w.status,
         })
         .collect();
 
@@ -135,6 +169,7 @@ pub async fn index(Query(filters): Query<TrackFilter>) -> laravel::Result<Page> 
         props! {
             academicYears => academic_years,
             selectedYearId => selected_year_id,
+            waves => wave_options,
             tracks => items,
         },
     ))
@@ -167,6 +202,8 @@ pub async fn store(
     })
     .await?;
 
+    let synced_waves = WaveTrack::sync_for_track(track.id, form.academic_year_id, &form.wave_ids).await?;
+
     rbac::record_audit(
         Some(actor.id),
         "tracks.create",
@@ -174,7 +211,7 @@ pub async fn store(
         Some(track.id.to_string()),
         format!("Menambahkan jalur pendaftaran {} ({})", track.name, track.code),
         None,
-        Some(json!({ "code": track.code, "name": track.name })),
+        Some(json!({ "code": track.code, "name": track.name, "wave_ids": synced_waves })),
         Some(request.ip().to_string()),
     )
     .await?;
@@ -218,6 +255,8 @@ pub async fn update(
     })
     .await?;
 
+    let synced_waves = WaveTrack::sync_for_track(admission_track.id, form.academic_year_id, &form.wave_ids).await?;
+
     rbac::record_audit(
         Some(actor.id),
         "tracks.update",
@@ -225,7 +264,11 @@ pub async fn update(
         Some(admission_track.id.to_string()),
         format!("Memperbarui jalur {} ({})", admission_track.name, admission_track.code),
         Some(before),
-        Some(json!({ "code": admission_track.code, "name": admission_track.name })),
+        Some(json!({
+            "code": admission_track.code,
+            "name": admission_track.name,
+            "wave_ids": synced_waves,
+        })),
         Some(request.ip().to_string()),
     )
     .await?;

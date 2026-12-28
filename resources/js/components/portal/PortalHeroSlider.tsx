@@ -40,6 +40,7 @@ interface PortalHeroSliderProps {
     schoolName: string;
     activeYearName: string | null;
     announcementEnabled?: boolean;
+    selectionEnabled?: boolean;
     heroAltCard?: PortalHeroAltCardData;
     helpdeskWhatsapp?: string | null;
 }
@@ -112,6 +113,7 @@ export function PortalHeroSlider({
     schoolName,
     activeYearName,
     announcementEnabled = true,
+    selectionEnabled = false,
     heroAltCard,
     helpdeskWhatsapp = null,
 }: PortalHeroSliderProps) {
@@ -355,8 +357,8 @@ export function PortalHeroSlider({
                                         <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0ac282] px-3.5 py-1 text-[11.5px] font-bold text-white shadow-sm">
                                             <CheckCircle2 className="h-3.5 w-3.5" />
                                             {openWave && openWave.is_paid_registration
-                                                ? `Biaya Formulir Rp ${Number(openWave.registration_fee).toLocaleString('id-ID')}`
-                                                : 'Pendaftaran Gratis (Rp 0)'}
+                                                ? `Biaya Pendaftaran Rp ${Number(openWave.registration_fee).toLocaleString('id-ID')}`
+                                                : 'Pendaftaran Gratis'}
                                         </span>
                                     </div>
 
@@ -476,12 +478,12 @@ export function PortalHeroSlider({
                                             </div>
                                             <div className="rounded-xl border border-white/12 bg-black/15 px-3 py-2.5">
                                                 <div className="text-[10.5px] font-semibold text-white/65 uppercase">
-                                                    Biaya Formulir
+                                                    Biaya Pendaftaran
                                                 </div>
                                                 <div className="mt-0.5 text-[12.5px] font-bold text-[#0df3a3]">
                                                     {openWave.is_paid_registration
                                                         ? `Rp ${Number(openWave.registration_fee).toLocaleString('id-ID')}`
-                                                        : 'Gratis (Rp 0)'}
+                                                        : 'Gratis'}
                                                 </div>
                                             </div>
                                         </div>
@@ -503,7 +505,7 @@ export function PortalHeroSlider({
                                             htmlFor="hero-quick-status"
                                             className="mb-2 block text-[12px] font-bold text-white/90"
                                         >
-                                            Cek Status & Hasil Seleksi Cepat
+                                            {selectionEnabled ? 'Cek Status & Hasil Seleksi' : 'Cek Status Pendaftaran'}
                                         </label>
                                         <div className="flex gap-2">
                                             <input

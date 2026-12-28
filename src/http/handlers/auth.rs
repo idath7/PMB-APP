@@ -19,7 +19,7 @@ use crate::jobs;
 use crate::models::{
     AcademicYear, AdmissionTrack, AdmissionWave, AuthOtp, FormConfig, FormField, OTP_PURPOSE_ADMIN_PASSWORD_RESET,
     OTP_PURPOSE_ADMIN_WA_LOGIN, OTP_PURPOSE_PASSWORD_RESET, OTP_PURPOSE_WA_LOGIN, OTP_TTL_MINUTES, PortalContent,
-    PortalTypographyView, Registration, SchoolSetting, User, UserPreference,
+    PortalTypographyView, Registration, SchoolSetting, User, UserPreference, WaveTrack,
 };
 use crate::support::{admin_auth, digits};
 
@@ -781,12 +781,20 @@ pub async fn register(auth: Auth<User>, input: ValidRequest<RegisterApplicantInp
             .order_by(AdmissionWave::id.asc())
             .first()
             .await?;
-        let default_track = AdmissionTrack::query()
+        let active_tracks = AdmissionTrack::query()
             .filter(AdmissionTrack::academic_year_id.eq(active_year.id) & AdmissionTrack::is_active.eq(true))
             .order_by(AdmissionTrack::sort_order.asc())
             .order_by(AdmissionTrack::id.asc())
-            .first()
+            .get()
             .await?;
+        let track_ids: Vec<u64> = active_tracks.iter().map(|t| t.id).collect();
+        let wave_links = WaveTrack::wave_ids_by_track(&track_ids).await?;
+        let default_track = open_wave.as_ref().and_then(|wave| {
+            active_tracks.into_iter().find(|track| match wave_links.get(&track.id) {
+                None => true,
+                Some(allowed) => allowed.is_empty() || allowed.contains(&wave.id),
+            })
+        });
 
         if let (Some(wave), Some(track)) = (open_wave, default_track) {
             created_track_name = Some(track.name.clone());

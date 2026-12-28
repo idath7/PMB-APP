@@ -324,7 +324,7 @@ export default function Register({ authContext }: RegisterPageProps) {
                                 {authContext?.open_wave_free !== false && (
                                     <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0ac282] px-3 py-1 text-[11px] font-bold text-white shadow-xs">
                                         <CheckCircle2 className="h-3.5 w-3.5" />
-                                        <span>Gratis (Rp 0)</span>
+                                        <span>Pendaftaran Gratis</span>
                                     </span>
                                 )}
                             </div>

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use laravel::auth::Authenticated;
 use laravel::db::{self, col, values};
 use laravel::inertia::{self, Page, props};
@@ -7,7 +9,7 @@ use laravel::validation::{ValidRequest, invalid};
 use serde_json::json;
 
 use crate::actions::rbac;
-use crate::models::{AcademicYear, AdmissionWave, PortalContent, SchoolSetting, User};
+use crate::models::{AcademicYear, AdmissionTrack, AdmissionWave, PortalContent, SchoolSetting, User, WaveTrack};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -21,7 +23,7 @@ pub struct AcademicYearInput {
 }
 
 pub async fn index() -> laravel::Result<Page> {
-    let (academic_years, waves, school, portal_content) = tokio::try_join!(
+    let (academic_years, waves, tracks, school, portal_content) = tokio::try_join!(
         AcademicYear::query()
             .order_by(AcademicYear::is_active.desc())
             .order_by(AcademicYear::id.desc())
@@ -30,15 +32,40 @@ pub async fn index() -> laravel::Result<Page> {
             .order_by(AdmissionWave::academic_year_id.desc())
             .order_by(AdmissionWave::registration_start_date.asc())
             .get(),
+        AdmissionTrack::query()
+            .filter(AdmissionTrack::is_active.eq(true))
+            .order_by(AdmissionTrack::sort_order.asc())
+            .order_by(AdmissionTrack::id.asc())
+            .get(),
         SchoolSetting::current(),
         PortalContent::current(),
     )?;
+
+    let track_ids: Vec<u64> = tracks.iter().map(|t| t.id).collect();
+    let wave_links = WaveTrack::wave_ids_by_track(&track_ids).await?;
+
+    let mut wave_tracks_map: HashMap<String, Vec<String>> = HashMap::new();
+    for wave in &waves {
+        let names: Vec<String> = tracks
+            .iter()
+            .filter(|t| {
+                t.academic_year_id == wave.academic_year_id
+                    && match wave_links.get(&t.id) {
+                        None => true,
+                        Some(allowed) => allowed.is_empty() || allowed.contains(&wave.id),
+                    }
+            })
+            .map(|t| t.name.clone())
+            .collect();
+        wave_tracks_map.insert(wave.id.to_string(), names);
+    }
 
     Ok(inertia::render(
         "Admin/Academic/Index",
         props! {
             academicYears => academic_years,
             waves => waves,
+            waveTracks => wave_tracks_map,
             paymentModuleEnabled => school.payment_module_enabled,
             announcementFeatureEnabled => portal_content.announcement_feature_enabled,
         },

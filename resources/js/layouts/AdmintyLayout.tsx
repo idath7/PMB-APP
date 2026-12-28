@@ -144,7 +144,7 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
             caption: 'Master SPMB',
             items: [
                 {
-                    label: 'Tapel & Gelombang',
+                    label: 'Tahun Ajaran & Gelombang',
                     href: '/admin/academic',
                     icon: <CalendarRange className="h-4 w-4" strokeWidth={1.75} />,
                     permission: 'academic.manage',
@@ -227,12 +227,10 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
                 ...(school.payment_module_enabled
                     ? [
                           {
-                              label: 'Pembayaran (Opsional)',
+                              label: 'Pembayaran',
                               href: '/admin/payments',
                               icon: <CreditCard className="h-4 w-4" strokeWidth={1.75} />,
                               permission: 'payments.view',
-                              badge: 'Aktif',
-                              badgeClass: 'bg-[#0ac282]',
                           },
                       ]
                     : []),

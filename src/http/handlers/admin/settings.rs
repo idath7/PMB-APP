@@ -9,7 +9,8 @@ use serde_json::json;
 use crate::actions::rbac;
 use crate::jobs;
 use crate::models::{
-    AdmissionWorkflowConfig, NewApplicantWaConfig, NotificationLog, NotificationTemplate, SchoolSetting, User,
+    AdmissionWorkflowConfig, NewApplicantWaConfig, NotificationLog, NotificationTemplate, PortalContent, SchoolSetting,
+    User,
 };
 use crate::support::{datetime, digits};
 
@@ -78,6 +79,7 @@ pub struct UpdateSchoolSettingsInput {
     #[validate(max_length(32))]
     pub admission_flow_mode: Option<String>,
     pub selection_module_enabled: Option<bool>,
+    pub announcement_feature_enabled: Option<bool>,
     pub reregistration_module_enabled: Option<bool>,
     pub strict_quota_enforcement: Option<bool>,
     pub major_selection_enabled: Option<bool>,
@@ -119,15 +121,16 @@ pub async fn edit() -> laravel::Result<Page> {
         "none"
     };
 
-    let notification_logs = NotificationLog::query()
-        .order_by(NotificationLog::id.desc())
-        .limit(20)
-        .get()
-        .await?;
-    let notification_templates = NotificationTemplate::query()
-        .order_by(NotificationTemplate::id.asc())
-        .get()
-        .await?;
+    let (notification_logs, notification_templates, portal_content) = tokio::try_join!(
+        NotificationLog::query()
+            .order_by(NotificationLog::id.desc())
+            .limit(20)
+            .get(),
+        NotificationTemplate::query()
+            .order_by(NotificationTemplate::id.asc())
+            .get(),
+        PortalContent::current(),
+    )?;
 
     let school_logo_url = settings.school_logo_url();
     let app_logo_url = settings.app_logo_url();
@@ -136,6 +139,7 @@ pub async fn edit() -> laravel::Result<Page> {
         "Admin/Settings/Edit",
         props! {
             settings => settings,
+            announcementFeatureEnabled => portal_content.announcement_feature_enabled,
             schoolLogoUrl => school_logo_url,
             appLogoUrl => app_logo_url,
             openwaKeyStatus => json!({
@@ -414,6 +418,16 @@ pub async fn update(
         admission_config_json: Some(next_admission_cfg.clone()),
     })
     .await?;
+
+    if let Some(announcement_enabled) = form.announcement_feature_enabled {
+        let mut portal = PortalContent::current().await?;
+        if portal.announcement_feature_enabled != announcement_enabled {
+            update!(portal {
+                announcement_feature_enabled: announcement_enabled,
+            })
+            .await?;
+        }
+    }
 
     rbac::record_audit(
         Some(actor.id),

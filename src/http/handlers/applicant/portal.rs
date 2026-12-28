@@ -16,7 +16,7 @@ use crate::jobs;
 use crate::models::{
     AcademicYear, AdmissionTrack, AdmissionWave, FormField, Invoice, Major, ParentsInfo, Payment, PortalContent,
     Registration, RegistrationDocument, RegistrationMajorChoice, Reregistration, SchoolSetting,
-    TrackDocumentRequirement, User,
+    TrackDocumentRequirement, User, WaveTrack,
 };
 use crate::support::datetime::{self, RegionalDateTimeConfig};
 use crate::support::digits;
@@ -112,6 +112,7 @@ struct TrackWithDocs {
     max_major_choices: i16,
     allow_second_choice_spillover: bool,
     is_free_override: bool,
+    wave_ids: Vec<u64>,
     documents: Vec<TrackDocumentRequirement>,
 }
 
@@ -152,15 +153,19 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
 
     let track_ids: Vec<u64> = tracks.iter().map(|t| t.id).collect();
     let mut docs_map: HashMap<u64, Vec<TrackDocumentRequirement>> = HashMap::new();
+    let mut wave_links_map: HashMap<u64, Vec<u64>> = HashMap::new();
     if !track_ids.is_empty() {
-        for doc in TrackDocumentRequirement::query()
-            .filter(TrackDocumentRequirement::track_id.is_in(&track_ids))
-            .order_by(TrackDocumentRequirement::sort_order.asc())
-            .get()
-            .await?
-        {
+        let (docs, links) = tokio::try_join!(
+            TrackDocumentRequirement::query()
+                .filter(TrackDocumentRequirement::track_id.is_in(&track_ids))
+                .order_by(TrackDocumentRequirement::sort_order.asc())
+                .get(),
+            WaveTrack::wave_ids_by_track(&track_ids),
+        )?;
+        for doc in docs {
             docs_map.entry(doc.track_id).or_default().push(doc);
         }
+        wave_links_map = links;
     }
 
     let track_items: Vec<TrackWithDocs> = tracks
@@ -174,6 +179,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
             max_major_choices: t.max_major_choices,
             allow_second_choice_spillover: t.allow_second_choice_spillover,
             is_free_override: t.is_free_override,
+            wave_ids: wave_links_map.remove(&t.id).unwrap_or_default(),
             documents: docs_map.remove(&t.id).unwrap_or_default(),
         })
         .collect();
@@ -292,6 +298,9 @@ pub async fn start(
     let track = AdmissionTrack::find_or_fail(form.track_id).await?;
     if !track.is_active || track.academic_year_id != wave.academic_year_id {
         invalid!(track_id => "Jalur pendaftaran tidak valid untuk gelombang ini.");
+    }
+    if !WaveTrack::is_track_allowed_for_wave(wave.id, track.id).await? {
+        invalid!(track_id => "Jalur pendaftaran ini tidak dibuka pada gelombang yang dipilih.");
     }
 
     let unique_majors = match reg_actions::resolve_flexible_major_ids(

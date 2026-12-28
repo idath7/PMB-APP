@@ -1,7 +1,7 @@
 use app::actions::rbac;
 use app::models::{
-    AcademicYear, AdmissionTrack, AdmissionWave, AuditLog, Major, SchoolSetting, TrackDocumentRequirement,
-    TrackMajorQuota, TrackScoringComponent, User,
+    AcademicYear, AdmissionTrack, AdmissionWave, AuditLog, Major, PortalContent, SchoolSetting,
+    TrackDocumentRequirement, TrackMajorQuota, TrackScoringComponent, User, WaveTrack,
 };
 use app::seeders;
 use laravel::model::update;
@@ -364,6 +364,184 @@ async fn flexible_wave_allows_empty_optional_schedules_and_enforces_payment_modu
     assert!(cleared.reregistration_end_date.is_none());
     assert!(!cleared.is_paid_registration);
     assert_eq!(cleared.registration_fee, zero);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn wave_track_correlation_and_settings_announcement_sync_work_end_to_end(
+    app: Application,
+) -> laravel::Result<()> {
+    app.seed(seeders::rbac).await;
+    let admin = User::factory().admin().create().await?;
+    rbac::assign_role_by_slug(admin.id, "super_admin", None).await?;
+
+    // 1. Setup active academic year, 2 open waves, and 1 active major
+    app.post("/admin/academic-years")
+        .acting_as(&admin)
+        .json(json!({ "name": "2030/2031", "is_active": true }))
+        .await
+        .assert_redirect_to("/admin/academic");
+    let year = AcademicYear::query()
+        .filter(AcademicYear::name.eq("2030/2031"))
+        .first_or_fail()
+        .await?;
+
+    app.post("/admin/waves")
+        .acting_as(&admin)
+        .json(json!({
+            "academic_year_id": year.id,
+            "code": "G1",
+            "name": "Gelombang 1",
+            "registration_start_date": "2030-01-01",
+            "registration_end_date": "2030-03-31",
+            "status": "open"
+        }))
+        .await
+        .assert_redirect_to("/admin/academic");
+    app.post("/admin/waves")
+        .acting_as(&admin)
+        .json(json!({
+            "academic_year_id": year.id,
+            "code": "G2",
+            "name": "Gelombang 2",
+            "registration_start_date": "2030-04-01",
+            "registration_end_date": "2030-06-30",
+            "status": "open"
+        }))
+        .await
+        .assert_redirect_to("/admin/academic");
+
+    let wave1 = AdmissionWave::query()
+        .filter(AdmissionWave::code.eq("G1"))
+        .first_or_fail()
+        .await?;
+    let wave2 = AdmissionWave::query()
+        .filter(AdmissionWave::code.eq("G2"))
+        .first_or_fail()
+        .await?;
+
+    app.post("/admin/majors")
+        .acting_as(&admin)
+        .json(json!({
+            "code": "REG",
+            "name": "Program Reguler",
+            "total_quota": 60,
+            "is_active": true,
+            "sort_order": 1
+        }))
+        .await
+        .assert_redirect_to("/admin/majors");
+    let major = Major::query().filter(Major::code.eq("REG")).first_or_fail().await?;
+
+    // 2. Create Track A restricted ONLY to Wave 1, and Track B open for ALL waves
+    app.post("/admin/tracks")
+        .acting_as(&admin)
+        .json(json!({
+            "academic_year_id": year.id,
+            "code": "INDEN",
+            "name": "Jalur Inden",
+            "max_major_choices": 1,
+            "wave_ids": [wave1.id],
+            "is_active": true,
+            "sort_order": 1
+        }))
+        .await
+        .assert_redirect();
+    app.post("/admin/tracks")
+        .acting_as(&admin)
+        .json(json!({
+            "academic_year_id": year.id,
+            "code": "REGULER",
+            "name": "Jalur Reguler",
+            "max_major_choices": 1,
+            "wave_ids": [],
+            "is_active": true,
+            "sort_order": 2
+        }))
+        .await
+        .assert_redirect();
+
+    let track_inden = AdmissionTrack::query()
+        .filter(AdmissionTrack::code.eq("INDEN"))
+        .first_or_fail()
+        .await?;
+    let track_reguler = AdmissionTrack::query()
+        .filter(AdmissionTrack::code.eq("REGULER"))
+        .first_or_fail()
+        .await?;
+
+    assert!(WaveTrack::is_track_allowed_for_wave(wave1.id, track_inden.id).await?);
+    assert!(!WaveTrack::is_track_allowed_for_wave(wave2.id, track_inden.id).await?);
+    assert!(WaveTrack::is_track_allowed_for_wave(wave1.id, track_reguler.id).await?);
+    assert!(WaveTrack::is_track_allowed_for_wave(wave2.id, track_reguler.id).await?);
+
+    // 3. Applicant portal blocks picking Track Inden on Wave 2, allows on Wave 1
+    let applicant = User::factory().create().await?;
+    app.post("/portal/registrations")
+        .acting_as(&applicant)
+        .json(json!({
+            "wave_id": wave2.id,
+            "track_id": track_inden.id,
+            "major_ids": [major.id]
+        }))
+        .await
+        .assert_invalid(&["track_id"]);
+
+    app.post("/portal/registrations")
+        .acting_as(&applicant)
+        .json(json!({
+            "wave_id": wave1.id,
+            "track_id": track_inden.id,
+            "major_ids": [major.id]
+        }))
+        .await
+        .assert_redirect();
+
+    // 4. Quota matrix for Wave 2 only lists Jalur Reguler (not Jalur Inden)
+    app.get(format!("/admin/quotas?wave_id={}", wave2.id))
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Admin/Quotas/Index")
+        .equals("tracks.0.code", "REGULER");
+
+    // 5. Settings announcement toggle syncs directly to PortalContent & public portal
+    let school = SchoolSetting::current().await?;
+    app.put("/admin/settings")
+        .acting_as(&admin)
+        .json(json!({
+            "school_name": school.school_name,
+            "school_level": school.school_level,
+            "default_theme_mode": school.default_theme_mode,
+            "openwa_endpoint_send_text": school.openwa_endpoint_send_text,
+            "admission_flow_mode": "direct_accept",
+            "selection_module_enabled": false,
+            "announcement_feature_enabled": false,
+            "payment_module_enabled": false
+        }))
+        .await
+        .assert_redirect();
+
+    let portal = PortalContent::current().await?;
+    assert!(!portal.announcement_feature_enabled);
+
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Welcome")
+        .equals("announcementEnabled", false)
+        .equals("tracks.0.wave_ids.0", wave1.id);
+
+    app.get("/cek-status")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Public/CheckStatus")
+        .equals("announcementEnabled", false)
+        .equals("selectionEnabled", false);
 
     Ok(())
 }

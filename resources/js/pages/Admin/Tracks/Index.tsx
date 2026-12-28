@@ -1,5 +1,5 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { Award, FileCheck2, Pencil, Plus, Sliders, Trash2 } from 'lucide-react';
+import { Award, Check, FileCheck2, Pencil, Plus, Sliders, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AdmintyCard } from '../../../components/adminty/AdmintyCard';
@@ -41,6 +41,13 @@ interface ScoringComponent {
     is_active: boolean;
 }
 
+interface WaveOption {
+    id: number;
+    code: string;
+    name: string;
+    status: string;
+}
+
 interface TrackItem {
     id: number;
     academic_year_id: number;
@@ -52,6 +59,7 @@ interface TrackItem {
     is_free_override: boolean;
     is_active: boolean;
     sort_order: number;
+    wave_ids: number[];
     documents: DocumentRequirement[];
     scoring_components: ScoringComponent[];
 }
@@ -59,14 +67,16 @@ interface TrackItem {
 interface TracksIndexProps {
     academicYears: AcademicYearOption[];
     selectedYearId: number | null;
+    waves?: WaveOption[];
     tracks: TrackItem[];
 }
 
-export default function TracksIndex({ academicYears, selectedYearId, tracks }: TracksIndexProps) {
+export default function TracksIndex({ academicYears, selectedYearId, waves = [], tracks }: TracksIndexProps) {
     const { school } = usePage<SharedProps>().props;
     const confirm = useConfirm();
     const [selectedTrackId, setSelectedTrackId] = useState<number>(tracks[0]?.id ?? 0);
     const [activeTab, setActiveTab] = useState<'documents' | 'scoring'>('documents');
+    const [restrictToWaves, setRestrictToWaves] = useState(false);
 
     const paymentEnabled = school.payment_module_enabled;
     const admissionCfg = school.admission_config;
@@ -103,6 +113,7 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
         is_free_override: false,
         is_active: true,
         sort_order: tracks.length + 1,
+        wave_ids: [] as number[],
     });
 
     const docForm = useForm({
@@ -132,6 +143,7 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
 
     function openCreateTrack() {
         setEditingTrack(null);
+        setRestrictToWaves(false);
         trackForm.clearErrors();
         trackForm.setData({
             academic_year_id: selectedYearId ?? academicYears[0]?.id ?? 0,
@@ -143,12 +155,14 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
             is_free_override: false,
             is_active: true,
             sort_order: tracks.length + 1,
+            wave_ids: [],
         });
         setTrackModalOpen(true);
     }
 
     function openEditTrack(track: TrackItem) {
         setEditingTrack(track);
+        setRestrictToWaves((track.wave_ids?.length ?? 0) > 0);
         trackForm.clearErrors();
         trackForm.setData({
             academic_year_id: track.academic_year_id,
@@ -160,8 +174,21 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
             is_free_override: track.is_free_override,
             is_active: track.is_active,
             sort_order: track.sort_order,
+            wave_ids: track.wave_ids ?? [],
         });
         setTrackModalOpen(true);
+    }
+
+    function toggleWaveLink(waveId: number) {
+        const current = trackForm.data.wave_ids;
+        if (current.includes(waveId)) {
+            trackForm.setData(
+                'wave_ids',
+                current.filter((id) => id !== waveId),
+            );
+        } else {
+            trackForm.setData('wave_ids', [...current, waveId]);
+        }
     }
 
     function submitTrack(event: FormEvent) {
@@ -176,6 +203,7 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
                     ? data.allow_second_choice_spillover
                     : (editingTrack?.allow_second_choice_spillover ?? false),
                 is_free_override: paymentEnabled ? data.is_free_override : (editingTrack?.is_free_override ?? false),
+                wave_ids: restrictToWaves ? data.wave_ids : [],
             };
         });
         if (editingTrack) {
@@ -320,6 +348,7 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
         router.delete(`/admin/track-scoring/${comp.id}`, { preserveScroll: true });
     }
 
+    const waveNameById = useMemo(() => new Map(waves.map((w) => [w.id, w.name])), [waves]);
     const pageLabel = selectionEnabled ? 'Jalur, Syarat & Bobot' : 'Jalur & Syarat Berkas';
     const showSpilloverToggle = majorSelectionEnabled && selectionEnabled && trackForm.data.max_major_choices >= 2;
 
@@ -374,7 +403,7 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
                             {tracks.length === 0 ? (
                                 <div className="px-5 py-6 text-center text-[13px] text-[var(--text-muted)]">
                                     {academicYears.length === 0
-                                        ? 'Buat Tahun Ajaran terlebih dahulu di menu Tapel & Gelombang.'
+                                        ? 'Buat Tahun Ajaran terlebih dahulu di menu Tahun Ajaran & Gelombang.'
                                         : 'Belum ada jalur pendaftaran. Klik tombol + Tambah Jalur untuk memulai.'}
                                 </div>
                             ) : (
@@ -421,6 +450,24 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
                                                 <p className="mt-1 mb-0 text-[12px] text-[var(--text-muted)]">
                                                     {summaryParts.join(' · ')}
                                                 </p>
+                                                {waves.length > 0 && (
+                                                    <div className="mt-1.5 flex flex-wrap gap-1">
+                                                        {track.wave_ids && track.wave_ids.length > 0 ? (
+                                                            track.wave_ids.map((wid) => (
+                                                                <span
+                                                                    key={wid}
+                                                                    className="rounded-[3px] border border-[#01a9ac]/35 bg-[#01a9ac]/10 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#01a9ac]"
+                                                                >
+                                                                    {waveNameById.get(wid) ?? `Gelombang #${wid}`}
+                                                                </span>
+                                                            ))
+                                                        ) : (
+                                                            <span className="rounded-[3px] border border-[var(--border-default)] bg-[var(--surface-canvas)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-muted)]">
+                                                                Semua Gelombang
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                )}
                                             </button>
 
                                             <div className="flex shrink-0 items-center gap-1">
@@ -736,6 +783,49 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
                             />
                         </div>
                     </div>
+                    {waves.length > 0 && (
+                        <div className="space-y-2.5 rounded-[4px] border border-[var(--border-default)] bg-[var(--surface-canvas)] p-3.5">
+                            <ToggleRow
+                                size="sm"
+                                checked={restrictToWaves}
+                                onChange={(enabled) => {
+                                    setRestrictToWaves(enabled);
+                                    if (!enabled) {
+                                        trackForm.setData('wave_ids', []);
+                                    }
+                                }}
+                                label={<span className="text-[13px] font-semibold">Batasi ke Gelombang Tertentu</span>}
+                                description={
+                                    restrictToWaves
+                                        ? 'Pilih gelombang yang membuka jalur pendaftaran ini.'
+                                        : 'Nonaktif berarti jalur ini terbuka pada seluruh gelombang dalam tahun ajaran.'
+                                }
+                            />
+                            {restrictToWaves && (
+                                <div className="flex flex-wrap gap-2 border-t border-[var(--border-default)] pt-2.5">
+                                    {waves.map((wave) => {
+                                        const selected = trackForm.data.wave_ids.includes(wave.id);
+                                        return (
+                                            <button
+                                                key={wave.id}
+                                                type="button"
+                                                onClick={() => toggleWaveLink(wave.id)}
+                                                className={`inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-[4px] border px-3 py-1.5 text-[12px] font-semibold transition-colors ${
+                                                    selected
+                                                        ? 'border-[#01a9ac] bg-[#01a9ac] text-white'
+                                                        : 'border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:border-[#01a9ac]/60'
+                                                }`}
+                                            >
+                                                {selected && <Check className="h-3.5 w-3.5" />}
+                                                <span>{wave.name}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
                     <div className="space-y-2.5">
                         {showSpilloverToggle && (
                             <ToggleRow
@@ -753,11 +843,7 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
                                 checked={trackForm.data.is_free_override}
                                 onChange={(val) => trackForm.setData('is_free_override', val)}
                                 variant="success"
-                                label={
-                                    <span className="text-[13px]">
-                                        Bebas biaya pendaftaran (Gratis Rp 0) meski gelombang berbayar
-                                    </span>
-                                }
+                                label={<span className="text-[13px]">Bebaskan biaya pendaftaran khusus jalur ini</span>}
                             />
                         )}
                         <ToggleRow

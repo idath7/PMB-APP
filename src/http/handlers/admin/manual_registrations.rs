@@ -9,14 +9,14 @@ use laravel::storage;
 use laravel::str as lstr;
 use laravel::time::civil::Date;
 use laravel::validation::{ValidRequest, invalid};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::actions::{form_fields as ff_actions, in_app_notifications, rbac, registration as reg_actions};
 use crate::jobs;
 use crate::models::{
     AcademicYear, AdmissionTrack, AdmissionWave, FormField, Major, ParentsInfo, Registration, RegistrationDocument,
-    RegistrationMajorChoice, SchoolSetting, TrackDocumentRequirement, User,
+    RegistrationMajorChoice, SchoolSetting, TrackDocumentRequirement, User, WaveTrack,
 };
 use crate::support::digits;
 
@@ -88,6 +88,17 @@ pub struct AdminUploadDocParams {
     requirement_id: u64,
 }
 
+#[derive(Serialize)]
+struct ManualTrackOption {
+    id: u64,
+    academic_year_id: u64,
+    code: String,
+    name: String,
+    description: Option<String>,
+    max_major_choices: i16,
+    wave_ids: Vec<u64>,
+}
+
 pub async fn create(Authenticated(actor): Authenticated<User>) -> laravel::Result<Page> {
     let scoped_majors = rbac::user_scoped_major_ids(&actor).await?;
     let can_direct_verify = rbac::user_has_permission(&actor, "registrations.verify").await?;
@@ -122,6 +133,24 @@ pub async fn create(Authenticated(actor): Authenticated<User>) -> laravel::Resul
             .await?
     };
 
+    let track_ids: Vec<u64> = tracks.iter().map(|t| t.id).collect();
+    let mut wave_links = WaveTrack::wave_ids_by_track(&track_ids).await?;
+    let track_options: Vec<ManualTrackOption> = tracks
+        .into_iter()
+        .map(|t| {
+            let wave_ids = wave_links.remove(&t.id).unwrap_or_default();
+            ManualTrackOption {
+                id: t.id,
+                academic_year_id: t.academic_year_id,
+                code: t.code,
+                name: t.name,
+                description: t.description,
+                max_major_choices: t.max_major_choices,
+                wave_ids,
+            }
+        })
+        .collect();
+
     let mut majors = Major::query()
         .filter(Major::is_active.eq(true))
         .order_by(Major::sort_order.asc())
@@ -143,7 +172,7 @@ pub async fn create(Authenticated(actor): Authenticated<User>) -> laravel::Resul
         props! {
             activeYear => active_year,
             waves => waves,
-            tracks => tracks,
+            tracks => track_options,
             majors => majors,
             formFields => form_fields,
             formConfig => form_config,
@@ -168,6 +197,9 @@ pub async fn store(
     let track = AdmissionTrack::find_or_fail(form.track_id).await?;
     if !track.is_active || track.academic_year_id != wave.academic_year_id {
         invalid!(track_id => "Jalur pendaftaran tidak valid untuk gelombang yang dipilih.");
+    }
+    if !WaveTrack::is_track_allowed_for_wave(wave.id, track.id).await? {
+        invalid!(track_id => "Jalur pendaftaran ini tidak dibuka pada gelombang yang dipilih.");
     }
 
     let unique_majors = match reg_actions::resolve_flexible_major_ids(

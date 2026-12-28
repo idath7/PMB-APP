@@ -1548,7 +1548,8 @@ impl PortalContent {
                 hero_title: format!("Penerimaan Murid Baru {}", school.school_name),
                 hero_subtitle: Some("Informasi jadwal, persyaratan, dan pendaftaran murid baru.".to_owned(),),
                 hero_cta_primary_label: "Daftar Sekarang".to_owned(),
-                hero_cta_secondary_label: "Cek Status & Pengumuman".to_owned(),
+                hero_cta_secondary_label: "Lihat Jadwal & Alur".to_owned(),
+                announcement_feature_enabled: false,
                 announcement_banner_enabled: false,
                 announcement_banner_type: "info".to_owned(),
                 show_stats_strip: true,
@@ -1644,7 +1645,7 @@ impl PortalContent {
         let default_faqs = vec![
             PortalFaqItem {
                 question: "Apakah pendaftaran SPMB dikenakan biaya?".to_owned(),
-                answer: "Secara umum pendaftaran bersifat gratis (Rp 0), kecuali apabila sekolah menetapkan biaya formulir pada gelombang tertentu yang tercantum pada bagian Jadwal Gelombang.".to_owned(),
+                answer: "Secara umum pendaftaran bersifat gratis, kecuali apabila sekolah menetapkan biaya pendaftaran pada gelombang tertentu yang tercantum pada bagian Jadwal Gelombang.".to_owned(),
             },
             PortalFaqItem {
                 question: "Apakah calon murid wajib memiliki alamat email untuk mendaftar?".to_owned(),

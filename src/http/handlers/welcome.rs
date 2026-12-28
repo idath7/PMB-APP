@@ -8,7 +8,7 @@ use crate::actions::seo;
 use crate::models::{
     AcademicYear, AdmissionTrack, AdmissionWave, Major, PortalBanner, PortalBannerView, PortalContent,
     PortalFaqItemList, PortalFlowStepList, PortalSlide, PortalSlideView, SchoolSetting, TrackDocumentRequirement,
-    TrackMajorQuota, TrackScoringComponent, filter_faq_for_public, filter_flow_steps_for_public,
+    TrackMajorQuota, TrackScoringComponent, WaveTrack, filter_faq_for_public, filter_flow_steps_for_public,
     filter_slides_for_public, filter_timeline_for_public,
 };
 
@@ -21,6 +21,7 @@ struct PublicTrackSummary {
     max_major_choices: i16,
     allow_second_choice_spillover: bool,
     is_free_override: bool,
+    wave_ids: Vec<u64>,
     documents: Vec<TrackDocumentRequirement>,
     scoring_components: Vec<TrackScoringComponent>,
 }
@@ -93,7 +94,12 @@ pub async fn show(request: Request) -> laravel::Result<Page> {
         }
     };
 
-    let (docs_list, scores_list, quotas) = tokio::try_join!(docs_fut, scores_fut, quotas_fut)?;
+    let (docs_list, scores_list, quotas, mut wave_links_map) = tokio::try_join!(
+        docs_fut,
+        scores_fut,
+        quotas_fut,
+        WaveTrack::wave_ids_by_track(&track_ids)
+    )?;
     for doc in docs_list {
         docs_map.entry(doc.track_id).or_default().push(doc);
     }
@@ -111,6 +117,7 @@ pub async fn show(request: Request) -> laravel::Result<Page> {
             max_major_choices: t.max_major_choices,
             allow_second_choice_spillover: t.allow_second_choice_spillover,
             is_free_override: t.is_free_override,
+            wave_ids: wave_links_map.remove(&t.id).unwrap_or_default(),
             documents: docs_map.remove(&t.id).unwrap_or_default(),
             scoring_components: scores_map.remove(&t.id).unwrap_or_default(),
         })

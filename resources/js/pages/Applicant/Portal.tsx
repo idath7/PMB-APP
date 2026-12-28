@@ -91,6 +91,7 @@ interface TrackWithDocs {
     max_major_choices: number;
     allow_second_choice_spillover: boolean;
     is_free_override: boolean;
+    wave_ids?: number[];
     documents: DocRequirement[];
 }
 
@@ -206,7 +207,7 @@ const STATUS_META: Record<string, { label: string; color: string; desc: string }
     pending_payment: {
         label: 'Menunggu Pembayaran',
         color: '#fe9365',
-        desc: 'Selesaikan pembayaran biaya formulir dan unggah bukti transfer pada langkah Pembayaran.',
+        desc: 'Selesaikan pembayaran biaya pendaftaran dan unggah bukti transfer pada langkah Pembayaran.',
     },
     submitted: {
         label: 'Terkirim — Menunggu Verifikasi',
@@ -239,7 +240,7 @@ const STATUS_META: Record<string, { label: string; color: string; desc: string }
         desc: 'Proses pendaftaran dan daftar ulang Anda telah tuntas.',
     },
     rejected: {
-        label: 'Ditolak / Tidak Lolos',
+        label: 'Belum Diterima',
         color: '#fe5d70',
         desc: 'Pendaftaran tidak dapat dilanjutkan. Hubungi panitia SPMB untuk informasi lebih lanjut.',
     },
@@ -247,7 +248,7 @@ const STATUS_META: Record<string, { label: string; color: string; desc: string }
 
 function formatRupiah(amount: string | number): string {
     const num = Number(amount);
-    if (Number.isNaN(num) || num <= 0) return 'Gratis (Rp 0)';
+    if (Number.isNaN(num) || num <= 0) return 'Gratis';
     return `Rp ${num.toLocaleString('id-ID')}`;
 }
 
@@ -394,9 +395,13 @@ export default function Portal({
     }, [requiresPayment, majorSelectionEnabled]);
 
     // Step 1 Form
+    const initialWaveId = registration?.wave_id ?? openWaves[0]?.id ?? 0;
+    const initialTracksForWave = tracks.filter(
+        (t) => !t.wave_ids || t.wave_ids.length === 0 || t.wave_ids.includes(initialWaveId),
+    );
     const startForm = useForm({
-        wave_id: registration?.wave_id ?? openWaves[0]?.id ?? 0,
-        track_id: registration?.track_id ?? tracks[0]?.id ?? 0,
+        wave_id: initialWaveId,
+        track_id: registration?.track_id ?? initialTracksForWave[0]?.id ?? tracks[0]?.id ?? 0,
         major_ids: !majorSelectionEnabled
             ? ([] as number[])
             : majorChoices.length > 0
@@ -406,9 +411,16 @@ export default function Portal({
                 : ([] as number[]),
     });
 
+    const availableTracksForStep1 = useMemo(
+        () =>
+            tracks.filter((t) => !t.wave_ids || t.wave_ids.length === 0 || t.wave_ids.includes(startForm.data.wave_id)),
+        [tracks, startForm.data.wave_id],
+    );
+
     const selectedTrackForStep1 = useMemo(
-        () => tracks.find((t) => t.id === startForm.data.track_id) ?? tracks[0] ?? null,
-        [tracks, startForm.data.track_id],
+        () =>
+            availableTracksForStep1.find((t) => t.id === startForm.data.track_id) ?? availableTracksForStep1[0] ?? null,
+        [availableTracksForStep1, startForm.data.track_id],
     );
 
     const selectedWaveForStep1 = useMemo(
@@ -697,7 +709,7 @@ export default function Portal({
                             )}
                             {!requiresPayment && registration && (
                                 <span className="rounded-[4px] bg-[#0ac282]/15 px-3 py-1 text-[12px] font-semibold text-[#0ac282]">
-                                    Gratis (Rp 0)
+                                    Gratis
                                 </span>
                             )}
                             {registration && (
@@ -986,13 +998,34 @@ export default function Portal({
                                             id="wave_id"
                                             disabled={!canEditStep1}
                                             value={String(startForm.data.wave_id)}
-                                            onChange={(val) => startForm.setData('wave_id', Number(val))}
+                                            onChange={(val) => {
+                                                const nextWaveId = Number(val);
+                                                const nextTracks = tracks.filter(
+                                                    (t) =>
+                                                        !t.wave_ids ||
+                                                        t.wave_ids.length === 0 ||
+                                                        t.wave_ids.includes(nextWaveId),
+                                                );
+                                                const stillValid = nextTracks.some(
+                                                    (t) => t.id === startForm.data.track_id,
+                                                );
+                                                const nextTrack = stillValid
+                                                    ? nextTracks.find((t) => t.id === startForm.data.track_id)
+                                                    : nextTracks[0];
+                                                const maxC = Math.max(1, nextTrack?.max_major_choices ?? 1);
+                                                startForm.setData({
+                                                    ...startForm.data,
+                                                    wave_id: nextWaveId,
+                                                    track_id: nextTrack?.id ?? 0,
+                                                    major_ids: startForm.data.major_ids.slice(0, maxC),
+                                                });
+                                            }}
                                             options={openWaves.map((wave) => ({
                                                 value: String(wave.id),
-                                                label: `${wave.name} (${formatDateRange(wave.registration_start_date, wave.registration_end_date)}) — ${
+                                                label: `${wave.name} (${formatDateRange(wave.registration_start_date, wave.registration_end_date)})${
                                                     schoolDetail.payment_module_enabled && wave.is_paid_registration
-                                                        ? formatRupiah(wave.registration_fee)
-                                                        : 'Gratis Rp 0'
+                                                        ? ` — ${formatRupiah(wave.registration_fee)}`
+                                                        : ' — Gratis'
                                                 }`,
                                             }))}
                                         />
@@ -1008,7 +1041,7 @@ export default function Portal({
                                             htmlFor="track_id"
                                             className="mb-1.5 block text-[13px] font-semibold text-[var(--text-heading)]"
                                         >
-                                            Jalur Seleksi
+                                            Jalur Pendaftaran
                                         </label>
                                         <CustomSelect
                                             id="track_id"
@@ -1016,7 +1049,7 @@ export default function Portal({
                                             value={String(startForm.data.track_id)}
                                             onChange={(val) => {
                                                 const nextId = Number(val);
-                                                const nextTrack = tracks.find((t) => t.id === nextId);
+                                                const nextTrack = availableTracksForStep1.find((t) => t.id === nextId);
                                                 const maxC = Math.max(1, nextTrack?.max_major_choices ?? 1);
                                                 startForm.setData({
                                                     ...startForm.data,
@@ -1024,9 +1057,11 @@ export default function Portal({
                                                     major_ids: startForm.data.major_ids.slice(0, maxC),
                                                 });
                                             }}
-                                            options={tracks.map((track) => ({
+                                            options={availableTracksForStep1.map((track) => ({
                                                 value: String(track.id),
-                                                label: `${track.name} (Maks. ${track.max_major_choices} pilihan jurusan)`,
+                                                label: majorSelectionEnabled
+                                                    ? `${track.name} (Maks. ${track.max_major_choices} pilihan jurusan)`
+                                                    : track.name,
                                             }))}
                                         />
                                         {startForm.errors.track_id && (
@@ -1049,8 +1084,8 @@ export default function Portal({
                                                 }`}
                                             >
                                                 {step1IsPaidPreview && selectedWaveForStep1
-                                                    ? `Biaya Formulir ${formatRupiah(selectedWaveForStep1.registration_fee)}`
-                                                    : 'Biaya Pendaftaran: GRATIS (Rp 0)'}
+                                                    ? `Biaya Pendaftaran ${formatRupiah(selectedWaveForStep1.registration_fee)}`
+                                                    : 'Biaya Pendaftaran: Gratis'}
                                             </span>
                                         </div>
                                         {selectedTrackForStep1.description && (
@@ -1965,7 +2000,7 @@ export default function Portal({
                                     <dd className="m-0 font-bold text-[#0ac282]">
                                         {requiresPayment && currentWave
                                             ? formatRupiah(currentWave.registration_fee)
-                                            : 'GRATIS (Rp 0) — Tanpa Tagihan'}
+                                            : 'Gratis — Tanpa Tagihan'}
                                     </dd>
                                 </div>
                             </dl>

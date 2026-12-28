@@ -121,7 +121,7 @@ export default function PaymentsIndex({ paymentModuleEnabled, rows, statusFilter
             <Head title="Pembayaran" />
             <PageHeader
                 title="Pembayaran & Verifikasi Bukti Transfer"
-                description="Modul opsional bendahara SPMB. Secara default seluruh pendaftaran bersifat Gratis (Rp 0)."
+                description="Kelola tagihan, verifikasi bukti pembayaran, dan pantau status pelunasan pendaftar."
                 icon={<CreditCard className="h-6 w-6" />}
                 iconBgClass="bg-[#0ac282]"
                 breadcrumbs={[{ label: 'Operasional SPMB' }, { label: 'Pembayaran' }]}
@@ -129,7 +129,7 @@ export default function PaymentsIndex({ paymentModuleEnabled, rows, statusFilter
 
             {!paymentModuleEnabled && (
                 <div className="mb-6 rounded-[5px] border-l-4 border-[#fe9365] bg-[var(--surface-card)] p-4 text-[13px] shadow-sm">
-                    Modul pembayaran sekolah saat ini berstatus <strong>NONAKTIF (Gratis Rp 0)</strong>. Anda dapat
+                    Modul pembayaran saat ini dalam status <strong>Nonaktif (Gratis)</strong>. Anda dapat
                     mengaktifkannya kapan saja di halaman{' '}
                     <Link href="/admin/settings" className="font-semibold text-[#01a9ac] hover:underline">
                         Pengaturan

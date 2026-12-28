@@ -743,7 +743,7 @@ export default function RegistrationShow({
                 {/* Right Column: Decision & Scoring */}
                 <div className="space-y-6">
                     {requiresPayment && (
-                        <AdmintyCard title="Status Pembayaran (Opsional)" topBorder="info">
+                        <AdmintyCard title="Status Pembayaran" topBorder="info">
                             {invoice ? (
                                 <div className="space-y-1 text-[13px]">
                                     <div className="font-mono font-bold text-[#01a9ac]">{invoice.invoice_number}</div>

@@ -69,6 +69,7 @@ export function PortalNavbar({
 
     // Only applicants see a portal shortcut; admin sessions remain completely invisible on public pages.
     const isApplicant = auth.user?.user_type === 'applicant';
+    const selectionEnabled = school.admission_config?.selection_module_enabled ?? false;
 
     const waHref = buildWhatsAppUrl(topbarWhatsapp);
     const hasTopbarContent = Boolean(waHref || topbarEmail || socialLinks.length > 0);
@@ -237,7 +238,9 @@ export function PortalNavbar({
                                     className="hidden items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3 py-2 text-[12.5px] font-semibold text-[var(--text-primary)] transition-all hover:border-[#01a9ac] hover:text-[#01a9ac] md:inline-flex"
                                 >
                                     <Search className="h-3.5 w-3.5 text-[#01a9ac]" />
-                                    <span className="xl:inline md:hidden">Cek Pengumuman</span>
+                                    <span className="xl:inline md:hidden">
+                                        {selectionEnabled ? 'Cek Pengumuman' : 'Cek Status'}
+                                    </span>
                                     <span className="xl:hidden">Status</span>
                                 </Link>
                             ) : (
@@ -338,7 +341,9 @@ export function PortalNavbar({
                                         className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-4 text-[13px] font-semibold text-[var(--text-heading)]"
                                     >
                                         <Search className="h-4 w-4 text-[#01a9ac]" />
-                                        <span>Cek Status & Pengumuman</span>
+                                        <span>
+                                            {selectionEnabled ? 'Cek Status & Pengumuman' : 'Cek Status Pendaftaran'}
+                                        </span>
                                     </Link>
                                 ) : (
                                     <a

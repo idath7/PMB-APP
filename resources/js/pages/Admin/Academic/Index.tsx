@@ -39,6 +39,7 @@ interface AdmissionWaveRow {
 interface AcademicIndexProps {
     academicYears: AcademicYearRow[];
     waves: AdmissionWaveRow[];
+    waveTracks?: Record<string, string[]>;
     paymentModuleEnabled: boolean;
     announcementFeatureEnabled?: boolean;
 }
@@ -66,6 +67,7 @@ function defaultWaveDateRange(): { start: string; end: string } {
 export default function AcademicIndex({
     academicYears,
     waves,
+    waveTracks = {},
     paymentModuleEnabled,
     announcementFeatureEnabled = true,
 }: AcademicIndexProps) {
@@ -362,8 +364,8 @@ export default function AcademicIndex({
                         title={`Gelombang Pendaftaran (${waves.length})`}
                         subtitle={
                             paymentModuleEnabled
-                                ? 'Modul pembayaran aktif — Anda dapat mengatur biaya per gelombang'
-                                : 'Default Gratis (Rp 0) — pendaftar otomatis melompati langkah pembayaran'
+                                ? 'Kelola jadwal dan nominal biaya pendaftaran per gelombang'
+                                : 'Pendaftaran berlangsung gratis tanpa tagihan pembayaran'
                         }
                         noPadding
                         topBorder="primary"
@@ -409,6 +411,18 @@ export default function AcademicIndex({
                                                             <code>{wave.code}</code> ·{' '}
                                                             {yearNameById.get(wave.academic_year_id) ?? '—'}
                                                         </div>
+                                                        {(waveTracks[String(wave.id)]?.length ?? 0) > 0 && (
+                                                            <div className="mt-1 flex flex-wrap gap-1">
+                                                                {waveTracks[String(wave.id)].map((tName) => (
+                                                                    <span
+                                                                        key={tName}
+                                                                        className="rounded-[3px] border border-[#01a9ac]/30 bg-[#01a9ac]/10 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#01a9ac]"
+                                                                    >
+                                                                        {tName}
+                                                                    </span>
+                                                                ))}
+                                                            </div>
+                                                        )}
                                                     </td>
                                                     <td className="px-3 py-3.5 whitespace-nowrap text-[12px]">
                                                         <div>{formatDate(wave.registration_start_date)}</div>
@@ -434,7 +448,7 @@ export default function AcademicIndex({
                                                                 </span>
                                                             ) : (
                                                                 <span className="inline-block rounded-[4px] bg-[#0ac282]/15 px-2 py-0.5 text-[11px] font-semibold text-[#0ac282]">
-                                                                    Gratis (Rp 0)
+                                                                    Gratis
                                                                 </span>
                                                             )}
                                                         </td>
@@ -723,16 +737,20 @@ export default function AcademicIndex({
                     {/* Optional Fee Box — Only displayed when Payment Module is enabled in Settings */}
                     {paymentModuleEnabled && (
                         <div className="rounded-[4px] border border-[var(--border-default)] bg-[var(--surface-canvas)] p-3.5 sm:p-4">
-                            <div className="mb-2 text-[13px] font-semibold text-[var(--text-heading)]">
-                                Biaya Pendaftaran{reregistrationEnabled ? ' & Daftar Ulang' : ''} (Opsional — Default
-                                Gratis Rp 0)
+                            <div className="mb-2">
+                                <div className="text-[13px] font-semibold text-[var(--text-heading)]">
+                                    Biaya Pendaftaran{reregistrationEnabled ? ' & Daftar Ulang' : ''}
+                                </div>
+                                <p className="mt-0.5 mb-0 text-[11.5px] text-[var(--text-muted)]">
+                                    Biarkan nonaktif apabila gelombang ini tidak memungut biaya.
+                                </p>
                             </div>
                             <div className={`grid grid-cols-1 gap-4 ${reregistrationEnabled ? 'sm:grid-cols-2' : ''}`}>
                                 <div className="space-y-2">
                                     <ToggleRow
                                         checked={waveForm.data.is_paid_registration}
                                         onChange={(val) => waveForm.setData('is_paid_registration', val)}
-                                        label={<span className="text-[13px]">Kenakan Biaya Formulir</span>}
+                                        label={<span className="text-[13px]">Aktifkan Biaya Pendaftaran</span>}
                                     />
                                     {waveForm.data.is_paid_registration && (
                                         <>
@@ -759,7 +777,7 @@ export default function AcademicIndex({
                                         <ToggleRow
                                             checked={waveForm.data.is_paid_reregistration}
                                             onChange={(val) => waveForm.setData('is_paid_reregistration', val)}
-                                            label={<span className="text-[13px]">Kenakan Biaya Daftar Ulang</span>}
+                                            label={<span className="text-[13px]">Aktifkan Biaya Daftar Ulang</span>}
                                         />
                                         {waveForm.data.is_paid_reregistration && (
                                             <>

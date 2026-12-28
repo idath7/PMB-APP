@@ -133,6 +133,7 @@ async function rasterToPdfJpegBlob(file: File): Promise<File | null> {
 
 export default function SettingsEdit({
     settings,
+    announcementFeatureEnabled = false,
     schoolLogoUrl = null,
     appLogoUrl = null,
     openwaKeyStatus = { configured: false, hasDbKey: false, source: 'none' },
@@ -140,6 +141,7 @@ export default function SettingsEdit({
     notificationLogs = [],
 }: {
     settings: SchoolSettingsData;
+    announcementFeatureEnabled?: boolean;
     schoolLogoUrl?: string | null;
     appLogoUrl?: string | null;
     openwaKeyStatus?: OpenWaKeyStatus;
@@ -217,6 +219,7 @@ export default function SettingsEdit({
             | 'auto_accept'
             | 'selection_ranking',
         selection_module_enabled: admissionCfg?.selection_module_enabled ?? false,
+        announcement_feature_enabled: announcementFeatureEnabled,
         reregistration_module_enabled: admissionCfg?.reregistration_module_enabled ?? true,
         strict_quota_enforcement: admissionCfg?.strict_quota_enforcement ?? false,
         major_selection_enabled: admissionCfg?.major_selection_enabled ?? true,
@@ -229,6 +232,7 @@ export default function SettingsEdit({
                 ...prev,
                 admission_flow_mode: 'direct_accept',
                 selection_module_enabled: false,
+                announcement_feature_enabled: false,
                 strict_quota_enforcement: false,
             }));
         } else if (mode === 'auto_accept') {
@@ -236,12 +240,14 @@ export default function SettingsEdit({
                 ...prev,
                 admission_flow_mode: 'auto_accept',
                 selection_module_enabled: false,
+                announcement_feature_enabled: false,
             }));
         } else {
             form.setData((prev) => ({
                 ...prev,
                 admission_flow_mode: 'selection_ranking',
                 selection_module_enabled: true,
+                announcement_feature_enabled: true,
             }));
         }
     }
@@ -676,6 +682,15 @@ export default function SettingsEdit({
                                     />
                                     <ToggleRow
                                         size="sm"
+                                        checked={form.data.announcement_feature_enabled}
+                                        onChange={(val) => form.setData('announcement_feature_enabled', val)}
+                                        variant="primary"
+                                        label="Layanan Cek Status & Pengumuman Publik"
+                                        description="Tampilkan pencarian status cepat di beranda portal, menu Cek Pengumuman, dan halaman /cek-status."
+                                        className="rounded-[4px] border border-[var(--border-default)] bg-[var(--surface-card)] p-3"
+                                    />
+                                    <ToggleRow
+                                        size="sm"
                                         checked={form.data.reregistration_module_enabled}
                                         onChange={(val) => form.setData('reregistration_module_enabled', val)}
                                         variant="success"
@@ -708,7 +723,7 @@ export default function SettingsEdit({
                                         variant="success"
                                         label="Izinkan Terima dari Status Draft"
                                         description="Panitia dapat langsung menerima pendaftar yang belum menekan kirim akhir (nomor daftar otomatis terbit)."
-                                        className="rounded-[4px] border border-[var(--border-default)] bg-[var(--surface-card)] p-3 md:col-span-2"
+                                        className="rounded-[4px] border border-[var(--border-default)] bg-[var(--surface-card)] p-3"
                                     />
                                 </div>
                             </div>
@@ -867,29 +882,29 @@ export default function SettingsEdit({
                                     checked={form.data.payment_module_enabled}
                                     onChange={(val) => form.setData('payment_module_enabled', val)}
                                     variant="success"
-                                    label="Aktifkan Modul Pembayaran Opsional"
-                                    description="Menampilkan menu Keuangan di sidebar serta opsi nominal biaya pada gelombang dan daftar ulang."
+                                    label="Aktifkan Modul Pembayaran"
+                                    description="Menampilkan menu Pembayaran di panel administrasi serta pengaturan biaya pada gelombang dan jalur."
                                     className="rounded-[4px] border border-[var(--border-default)] bg-[var(--surface-canvas)] p-3.5"
                                 />
                                 <div className="flex items-center justify-between rounded-[4px] border border-[var(--border-default)] bg-[var(--surface-card)] px-3.5 py-2.5 text-[12.5px]">
-                                    <span className="text-[var(--text-muted)]">Mode Biaya Saat Ini</span>
+                                    <span className="text-[var(--text-muted)]">Status Biaya Pendaftaran</span>
                                     <span
                                         className={`rounded-[2px] px-2.5 py-0.5 text-[11px] font-bold text-white ${
                                             form.data.payment_module_enabled ? 'bg-[#01a9ac]' : 'bg-[#0ac282]'
                                         }`}
                                     >
-                                        {form.data.payment_module_enabled ? 'Modul Aktif' : 'Gratis (Rp 0)'}
+                                        {form.data.payment_module_enabled ? 'Berbayar / Fleksibel' : 'Gratis'}
                                     </span>
                                 </div>
                             </div>
 
                             <div className="lg:col-span-5">
                                 <div className="h-full rounded-[4px] border-l-4 border-[#0ac282] bg-[#0ac282]/10 p-3.5 text-[12.5px] leading-relaxed">
-                                    <strong className="text-[#0ac282]">Kebijakan Default: Gratis (Rp 0)</strong>
+                                    <strong className="text-[#0ac282]">Mode Pendaftaran Gratis</strong>
                                     <p className="mt-1.5 mb-0">
-                                        Saat modul nonaktif, calon murid langsung melewati langkah pembayaran tanpa
-                                        tagihan kosong. Aktifkan hanya bila sekolah membuka gelombang atau daftar ulang
-                                        berbayar.
+                                        Saat modul nonaktif, calon murid langsung melewati tahap pembayaran tanpa
+                                        tagihan. Aktifkan hanya apabila sekolah memungut biaya pendaftaran atau daftar
+                                        ulang pada gelombang tertentu.
                                     </p>
                                 </div>
                             </div>

@@ -41,27 +41,41 @@ interface CheckStatusProps {
     portalChrome: PortalChromeData;
     activeYear: { name: string } | null;
     announcementEnabled?: boolean;
+    selectionEnabled?: boolean;
     waves?: WaveBrief[];
     query: string;
     result: PublicRegistrationResult | null;
 }
 
-const STATUS_BADGE: Record<string, { label: string; bg: string }> = {
-    pending_payment: { label: 'Menunggu Pembayaran', bg: '#fe9365' },
-    submitted: { label: 'Terkirim — Antre Verifikasi', bg: '#01a9ac' },
-    under_review: { label: 'Sedang Diverifikasi', bg: '#2dcee3' },
-    revision_required: { label: 'Perlu Revisi Berkas', bg: '#fe5d70' },
-    verified: { label: 'Terverifikasi Lengkap', bg: '#0ac282' },
-    accepted: { label: 'DITERIMA / LOLOS SELEKSI', bg: '#0ac282' },
-    reregistered: { label: 'Daftar Ulang Selesai', bg: '#0ac282' },
-    rejected: { label: 'Tidak Lolos / Ditolak', bg: '#fe5d70' },
-};
+function getStatusBadge(status: string, selectionEnabled: boolean): { label: string; bg: string } {
+    switch (status) {
+        case 'pending_payment':
+            return { label: 'Menunggu Pembayaran', bg: '#fe9365' };
+        case 'submitted':
+            return { label: 'Terkirim — Menunggu Verifikasi', bg: '#01a9ac' };
+        case 'under_review':
+            return { label: 'Sedang Diverifikasi', bg: '#2dcee3' };
+        case 'revision_required':
+            return { label: 'Perlu Revisi Berkas', bg: '#fe5d70' };
+        case 'verified':
+            return { label: 'Terverifikasi Lengkap', bg: '#0ac282' };
+        case 'accepted':
+            return { label: selectionEnabled ? 'Diterima — Lolos Seleksi' : 'Diterima', bg: '#0ac282' };
+        case 'reregistered':
+            return { label: 'Daftar Ulang Selesai', bg: '#0ac282' };
+        case 'rejected':
+            return { label: selectionEnabled ? 'Belum Lolos Seleksi' : 'Belum Diterima', bg: '#fe5d70' };
+        default:
+            return { label: status, bg: '#404E67' };
+    }
+}
 
 export default function CheckStatus({
     schoolDetail,
     portalChrome,
     activeYear,
     announcementEnabled,
+    selectionEnabled = false,
     waves = [],
     query,
     result,
@@ -79,7 +93,7 @@ export default function CheckStatus({
         router.get('/cek-status', { q: term.trim() || undefined }, { preserveState: true, replace: true });
     }
 
-    const badge = result ? (STATUS_BADGE[result.status] ?? { label: result.status, bg: '#404E67' }) : null;
+    const badge = result ? getStatusBadge(result.status, selectionEnabled) : null;
 
     return (
         <div
@@ -173,7 +187,7 @@ export default function CheckStatus({
                                                 <div className="mt-1 text-[12px] font-bold text-[#0ac282]">
                                                     {wave.is_paid_registration
                                                         ? `Biaya: Rp ${Number(wave.registration_fee).toLocaleString('id-ID')}`
-                                                        : 'Biaya: Gratis (Rp 0)'}
+                                                        : 'Biaya: Gratis'}
                                                 </div>
                                             </div>
                                         ))}
@@ -218,10 +232,10 @@ export default function CheckStatus({
                         <div className="bg-gradient-to-r from-[#16253b] via-[#135663] to-[#01a9ac] px-6 py-7 text-white sm:px-8">
                             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold tracking-wider uppercase">
                                 <Search className="h-3.5 w-3.5 text-[#0df3a3]" />
-                                <span>Layanan Pengumuman Resmi</span>
+                                <span>{selectionEnabled ? 'Layanan Pengumuman Resmi' : 'Layanan Cek Status'}</span>
                             </span>
                             <h1 className="mt-3 mb-1 text-[21px] font-extrabold sm:text-[24px]">
-                                Cek Status Pendaftaran & Hasil Seleksi
+                                {selectionEnabled ? 'Cek Status Pendaftaran & Hasil Seleksi' : 'Cek Status Pendaftaran'}
                             </h1>
                             <p className="m-0 text-[13px] text-white/80">
                                 {schoolDetail.school_name} {activeYear ? `· Tahun Ajaran ${activeYear.name}` : ''}

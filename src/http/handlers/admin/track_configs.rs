@@ -9,7 +9,7 @@ use serde_json::json;
 use crate::actions::rbac;
 use crate::models::{
     AcademicYear, AdmissionTrack, AdmissionWave, Major, TrackDocumentRequirement, TrackMajorQuota,
-    TrackScoringComponent, User,
+    TrackScoringComponent, User, WaveTrack,
 };
 
 #[laravel::input]
@@ -342,12 +342,21 @@ pub async fn quotas_index(Query(filters): Query<QuotaFilter>) -> laravel::Result
     let selected_wave_id = selected_wave.map(|w| w.id);
 
     let tracks = if let Some(wave) = selected_wave {
-        AdmissionTrack::query()
+        let year_tracks = AdmissionTrack::query()
             .filter(AdmissionTrack::academic_year_id.eq(wave.academic_year_id))
             .order_by(AdmissionTrack::sort_order.asc())
             .order_by(AdmissionTrack::id.asc())
             .get()
-            .await?
+            .await?;
+        let track_ids: Vec<u64> = year_tracks.iter().map(|t| t.id).collect();
+        let wave_links = WaveTrack::wave_ids_by_track(&track_ids).await?;
+        year_tracks
+            .into_iter()
+            .filter(|t| match wave_links.get(&t.id) {
+                None => true,
+                Some(allowed) => allowed.is_empty() || allowed.contains(&wave.id),
+            })
+            .collect()
     } else {
         Vec::new()
     };

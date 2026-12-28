@@ -12,6 +12,7 @@ interface PortalHelpdeskWidgetProps {
     contactHours: string | null;
     schoolName: string;
     announcementEnabled?: boolean;
+    selectionEnabled?: boolean;
 }
 
 const BASE_QUICK_TOPICS = [
@@ -38,18 +39,21 @@ export function PortalHelpdeskWidget({
     contactHours,
     schoolName,
     announcementEnabled = true,
+    selectionEnabled = false,
 }: PortalHelpdeskWidgetProps) {
     const quickTopics = [
         ...BASE_QUICK_TOPICS,
         announcementEnabled
             ? {
-                  label: 'Cek status & pengumuman',
-                  message: 'Halo Panitia SPMB, saya ingin menanyakan status verifikasi dan pengumuman hasil seleksi.',
+                  label: selectionEnabled ? 'Cek status & pengumuman' : 'Cek status pendaftaran',
+                  message: selectionEnabled
+                      ? 'Halo Panitia SPMB, saya ingin menanyakan status verifikasi dan pengumuman hasil seleksi.'
+                      : 'Halo Panitia SPMB, saya ingin menanyakan perkembangan status pendaftaran saya.',
               }
             : {
-                  label: 'Info jurusan & jalur pendaftaran',
+                  label: 'Info jalur & pendaftaran',
                   message:
-                      'Halo Panitia SPMB, saya ingin menanyakan informasi pilihan jurusan dan jalur pendaftaran yang tersedia.',
+                      'Halo Panitia SPMB, saya ingin menanyakan informasi jalur dan ketentuan pendaftaran yang tersedia.',
               },
     ];
     const [open, setOpen] = useState(false);

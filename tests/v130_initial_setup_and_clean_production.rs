@@ -180,6 +180,8 @@ async fn clean_production_portal_content_contains_zero_dummy_periods_programs_or
     assert!(!portal.show_flow_section);
     assert!(!portal.show_faq_section);
     assert!(!portal.helpdesk_enabled);
+    assert!(!portal.announcement_feature_enabled);
+    assert_eq!(portal.hero_cta_secondary_label, "Lihat Jadwal & Alur");
 
     let spotlight = portal.spotlight_view();
     assert!(spotlight.flow_steps.is_empty());

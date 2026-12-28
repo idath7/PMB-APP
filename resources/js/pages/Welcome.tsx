@@ -115,6 +115,7 @@ interface PublicTrackInfo {
     max_major_choices: number;
     allow_second_choice_spillover: boolean;
     is_free_override: boolean;
+    wave_ids?: number[];
     documents: DocReqInfo[];
     scoring_components: ScoringInfo[];
 }
@@ -453,6 +454,7 @@ export default function Welcome({
                 schoolName={schoolDetail.school_name}
                 activeYearName={activeYear?.name ?? null}
                 announcementEnabled={isAnnouncementEnabled}
+                selectionEnabled={selectionEnabled}
                 heroAltCard={heroAltCard}
                 helpdeskWhatsapp={portalChrome.helpdesk_whatsapp || footerWaPhone}
             />
@@ -763,10 +765,35 @@ export default function Welcome({
                                                 <dd className="mt-1 mb-0 font-extrabold text-[#0ac282]">
                                                     {wave.is_paid_registration
                                                         ? `Rp ${Number(wave.registration_fee).toLocaleString('id-ID')}`
-                                                        : 'Gratis (Rp 0)'}
+                                                        : 'Gratis'}
                                                 </dd>
                                             </div>
                                         </dl>
+
+                                        {(() => {
+                                            const waveTracks = tracks.filter(
+                                                (t) =>
+                                                    !t.wave_ids ||
+                                                    t.wave_ids.length === 0 ||
+                                                    t.wave_ids.includes(wave.id),
+                                            );
+                                            if (waveTracks.length === 0) return null;
+                                            return (
+                                                <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-[var(--border-default)]/70 pt-3 text-[11.5px]">
+                                                    <span className="font-semibold text-[var(--text-muted)]">
+                                                        Jalur tersedia:
+                                                    </span>
+                                                    {waveTracks.map((t) => (
+                                                        <span
+                                                            key={t.id}
+                                                            className="rounded-md border border-[#01a9ac]/25 bg-[#01a9ac]/10 px-2 py-0.5 font-semibold text-[#01a9ac]"
+                                                        >
+                                                            {t.name}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            );
+                                        })()}
                                     </div>
                                 );
                             })}
@@ -1156,9 +1183,9 @@ export default function Welcome({
                                     Pertanyaan yang Sering Diajukan
                                 </h2>
                                 <p className="mt-0 mb-0 text-[13.5px] leading-relaxed text-[var(--text-muted)]">
-                                    {isAnnouncementEnabled
+                                    {isAnnouncementEnabled && selectionEnabled
                                         ? 'Temukan jawaban singkat seputar persyaratan, biaya pendaftaran, hingga pengumuman hasil seleksi.'
-                                        : 'Temukan jawaban singkat seputar persyaratan berkas, pilihan jurusan, biaya, hingga alur pendaftaran murid baru.'}
+                                        : 'Temukan jawaban singkat seputar persyaratan berkas, biaya, dan alur pendaftaran murid baru.'}
                                 </p>
 
                                 {(portalContent.contact_hours || footerWaPhone) && (
@@ -1261,7 +1288,8 @@ export default function Welcome({
                             </h2>
                             <p className="m-0 text-[14px] leading-relaxed text-white/85">
                                 Buat akun calon murid sekarang untuk mengisi formulir pendaftaran, mengunggah berkas,
-                                dan memantau status seleksi secara langsung.
+                                dan memantau {selectionEnabled ? 'status seleksi' : 'perkembangan pendaftaran'} secara
+                                langsung.
                             </p>
                         </div>
 
@@ -1290,15 +1318,23 @@ export default function Welcome({
                                     className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-white/35 bg-white/10 px-5 py-3 text-[13.5px] font-bold text-white backdrop-blur-sm transition-all hover:bg-white/20"
                                 >
                                     <Search className="h-4 w-4" />
-                                    <span>Cek Pengumuman</span>
+                                    <span>{selectionEnabled ? 'Cek Pengumuman' : 'Cek Status'}</span>
                                 </Link>
-                            ) : (
+                            ) : majorSelectionEnabled && majors.length > 0 ? (
                                 <a
                                     href="#jurusan"
                                     className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-white/35 bg-white/10 px-5 py-3 text-[13.5px] font-bold text-white backdrop-blur-sm transition-all hover:bg-white/20"
                                 >
                                     <BookOpen className="h-4 w-4" />
                                     <span>Lihat Program Jurusan</span>
+                                </a>
+                            ) : (
+                                <a
+                                    href="#jadwal"
+                                    className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-white/35 bg-white/10 px-5 py-3 text-[13.5px] font-bold text-white backdrop-blur-sm transition-all hover:bg-white/20"
+                                >
+                                    <CalendarRange className="h-4 w-4" />
+                                    <span>Lihat Jadwal</span>
                                 </a>
                             )}
                         </div>
@@ -1428,7 +1464,7 @@ export default function Welcome({
                                             href="/cek-status"
                                             className="text-[var(--text-muted)] transition-colors hover:text-[#01a9ac]"
                                         >
-                                            Cek Status & Pengumuman
+                                            {selectionEnabled ? 'Cek Status & Pengumuman' : 'Cek Status Pendaftaran'}
                                         </Link>
                                     </li>
                                 ) : (
@@ -1517,6 +1553,7 @@ export default function Welcome({
                 contactHours={portalChrome.contact_hours}
                 schoolName={schoolDetail.school_name}
                 announcementEnabled={isAnnouncementEnabled}
+                selectionEnabled={selectionEnabled}
             />
         </div>
     );

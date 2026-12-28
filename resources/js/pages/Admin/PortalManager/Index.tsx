@@ -149,7 +149,7 @@ const TIMELINE_ICON_OPTIONS = [
 const RECOMMENDED_FAQ_TEMPLATES: PortalFaqItem[] = [
     {
         question: 'Apakah pendaftaran SPMB dikenakan biaya?',
-        answer: 'Secara umum pendaftaran bersifat gratis (Rp 0), kecuali apabila sekolah menetapkan biaya formulir pada gelombang tertentu yang tercantum pada bagian Jadwal Gelombang.',
+        answer: 'Secara umum pendaftaran bersifat gratis, kecuali apabila sekolah menetapkan biaya pendaftaran pada gelombang tertentu yang tercantum pada bagian Jadwal Gelombang.',
     },
     {
         question: 'Apakah calon murid wajib memiliki alamat email untuk mendaftar?',
@@ -2054,8 +2054,8 @@ export default function PortalManagerIndex({
                                                     Konten Kartu Pengganti di Hero Slider (Saat Pengumuman Nonaktif)
                                                 </div>
                                                 <div className="text-[11.5px] text-[var(--text-muted)]">
-                                                    Ditampilkan menggantikan kotak Cek Status & Hasil Seleksi Cepat di
-                                                    sisi kanan Hero Portal.
+                                                    Ditampilkan menggantikan kotak pencarian status di sisi kanan Hero
+                                                    Portal.
                                                 </div>
                                             </div>
                                             <span

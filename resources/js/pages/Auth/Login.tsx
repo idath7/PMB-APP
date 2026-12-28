@@ -283,7 +283,7 @@ export default function Login({ authContext, prefill }: LoginPageProps) {
                                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#0df3a3]" />
                                     <span>
                                         {authContext?.open_wave_free !== false
-                                            ? 'Pendaftaran gratis (Rp 0) dan mudah dipantau kapan saja.'
+                                            ? 'Pendaftaran gratis dan mudah dipantau kapan saja.'
                                             : 'Pantau seluruh tahapan pendaftaran secara transparan.'}
                                     </span>
                                 </li>

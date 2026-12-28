@@ -25,6 +25,7 @@ interface TrackOption {
     code: string;
     name: string;
     max_major_choices: number;
+    wave_ids?: number[];
 }
 
 interface MajorOption {
@@ -64,6 +65,9 @@ export default function RegistrationManualCreate({
     const allowDirectAccept = canDirectAccept || canDirectVerify;
     const { formatDateRange } = useDateFormat();
     const defaultWave = waves.find((w) => w.status === 'open') ?? waves[0];
+    const initialWaveTracks = tracks.filter(
+        (t) => !t.wave_ids || t.wave_ids.length === 0 || (defaultWave ? t.wave_ids.includes(defaultWave.id) : true),
+    );
 
     const fieldConfigMap = useMemo(() => {
         const map = new Map<string, FormFieldItem>();
@@ -111,7 +115,7 @@ export default function RegistrationManualCreate({
         custom_fields: CustomFieldValues;
     }>({
         wave_id: defaultWave?.id ?? 0,
-        track_id: tracks[0]?.id ?? 0,
+        track_id: initialWaveTracks[0]?.id ?? tracks[0]?.id ?? 0,
         major_ids: majorSelectionEnabled && majors[0] ? [majors[0].id] : [],
         full_name: '',
         nisn: '',
@@ -140,9 +144,14 @@ export default function RegistrationManualCreate({
         custom_fields: {},
     });
 
+    const availableTracks = useMemo(
+        () => tracks.filter((t) => !t.wave_ids || t.wave_ids.length === 0 || t.wave_ids.includes(form.data.wave_id)),
+        [tracks, form.data.wave_id],
+    );
+
     const selectedTrack = useMemo(
-        () => tracks.find((t) => t.id === form.data.track_id) ?? tracks[0] ?? null,
-        [tracks, form.data.track_id],
+        () => availableTracks.find((t) => t.id === form.data.track_id) ?? availableTracks[0] ?? null,
+        [availableTracks, form.data.track_id],
     );
 
     function toggleMajor(majorId: number) {
@@ -226,7 +235,24 @@ export default function RegistrationManualCreate({
                             <label className="mb-1.5 block text-[13px] font-semibold">Gelombang Pendaftaran *</label>
                             <CustomSelect
                                 value={String(form.data.wave_id)}
-                                onChange={(val) => form.setData('wave_id', Number(val))}
+                                onChange={(val) => {
+                                    const nextWaveId = Number(val);
+                                    const nextTracks = tracks.filter(
+                                        (t) =>
+                                            !t.wave_ids || t.wave_ids.length === 0 || t.wave_ids.includes(nextWaveId),
+                                    );
+                                    const stillValid = nextTracks.some((t) => t.id === form.data.track_id);
+                                    const nextTrack = stillValid
+                                        ? nextTracks.find((t) => t.id === form.data.track_id)
+                                        : nextTracks[0];
+                                    const maxC = Math.max(1, nextTrack?.max_major_choices ?? 1);
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        wave_id: nextWaveId,
+                                        track_id: nextTrack?.id ?? 0,
+                                        major_ids: prev.major_ids.slice(0, maxC),
+                                    }));
+                                }}
                                 options={waves.map((w) => ({
                                     value: String(w.id),
                                     label: `${w.name} (${formatDateRange(w.registration_start_date, w.registration_end_date)})`,
@@ -237,21 +263,24 @@ export default function RegistrationManualCreate({
                             )}
                         </div>
                         <div>
-                            <label className="mb-1.5 block text-[13px] font-semibold">Jalur Seleksi *</label>
+                            <label className="mb-1.5 block text-[13px] font-semibold">Jalur Pendaftaran *</label>
                             <CustomSelect
                                 value={String(form.data.track_id)}
                                 onChange={(val) => {
                                     const nextId = Number(val);
-                                    form.setData('track_id', nextId);
-                                    const nextTrack = tracks.find((t) => t.id === nextId);
+                                    const nextTrack = availableTracks.find((t) => t.id === nextId);
                                     const maxC = Math.max(1, nextTrack?.max_major_choices ?? 1);
-                                    if (form.data.major_ids.length > maxC) {
-                                        form.setData('major_ids', form.data.major_ids.slice(0, maxC));
-                                    }
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        track_id: nextId,
+                                        major_ids: prev.major_ids.slice(0, maxC),
+                                    }));
                                 }}
-                                options={tracks.map((t) => ({
+                                options={availableTracks.map((t) => ({
                                     value: String(t.id),
-                                    label: `${t.name} (Maks ${t.max_major_choices} pilihan)`,
+                                    label: majorSelectionEnabled
+                                        ? `${t.name} (Maks ${t.max_major_choices} pilihan)`
+                                        : t.name,
                                 }))}
                             />
                             {form.errors.track_id && (
