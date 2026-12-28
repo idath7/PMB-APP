@@ -23,6 +23,7 @@ Prinsip utama:
 8. [Koneksi OpenWA (Host / LAN / Publik)](#8-koneksi-openwa-host--lan--publik)
 9. [Operasional Harian: Update, Ubah `.env`, Backup & Rollback](#9-operasional-harian-update-ubah-env-backup--rollback)
 10. [Masalah Umum & Solusi Cepat](#10-masalah-umum--solusi-cepat)
+11. [Uninstall / Hapus Aplikasi dari Docker](#11-uninstall--hapus-aplikasi-dari-docker)
 
 ---
 
@@ -280,3 +281,50 @@ Jalankan dari folder tempat `docker-compose.yml` dan `update.sh` berada:
 | `Permission denied` saat unggah berkas / backup | Samakan pemilik folder: `sudo chown -R "${SPMB_UID:-1000}:${SPMB_GID:-1000}" "${SPMB_STORAGE_DIR:-./data/storage}" "${SPMB_BACKUPS_DIR:-./data/backups}"`. |
 | Ubah `POSTGRES_PASSWORD` lalu gagal konek DB | Hanya berlaku saat `initdb` pertama → ubah lewat SQL `ALTER ROLE`, samakan di `.env`, lalu `./update.sh --apply-env`. |
 | Melihat log real-time | `docker compose logs -f --tail=100 app queue scheduler` |
+
+---
+
+## 11. Uninstall / Hapus Aplikasi dari Docker
+
+Masuk ke **folder instalasi aplikasi yang ingin dihapus** (bila ada lebih dari satu instansi, pastikan Anda berada di folder yang benar).
+
+### 11.1 Hapus container & jaringan saja *(data & `.env` tetap aman)*
+```bash
+docker compose down
+```
+
+### 11.2 *(Opsional)* Buat backup sebelum hapus permanen
+```bash
+./update.sh --backup
+```
+*(Salin arsip `.sql.gz` dari `./data/backups/` ke luar folder instalasi bila masih diperlukan.)*
+
+### 11.3 Hapus total beserta seluruh data & file aplikasi *(PERMANEN)*
+> **Peringatan:** perintah berikut menghapus permanen database pendaftar, unggahan berkas, cache Redis, backup lokal, dan `.env` pada folder tersebut.
+
+```bash
+# 1. Hentikan & hapus 5 container beserta jaringan internalnya
+docker compose down --remove-orphans
+
+# 2. Hapus folder data (bila SPMB_*_DIR dipindahkan ke path lain di .env, hapus path itu juga)
+sudo rm -rf ./data
+
+# 3. Keluar satu tingkat, lalu hapus folder instalasinya
+cd ..
+rm -rf "<nama-folder-spmb>"
+```
+
+### 11.4 *(Opsional)* Hapus image Docker untuk hemat ruang disk
+Jalankan hanya bila **tidak ada instansi SPMB lain** di server yang memakai image tersebut:
+```bash
+docker image rm ghcr.io/idath7/pmb-app:latest
+# Opsional bila tidak dipakai aplikasi lain di server:
+docker image rm postgres:19-alpine redis:8-alpine
+```
+*(Jika suatu image masih dipakai container lain, Docker otomatis menolaknya sehingga aplikasi lain tetap aman.)*
+
+### 11.5 Pastikan sudah bersih
+```bash
+docker ps -a
+```
+Pastikan container dengan prefix instansi tersebut (misalnya `spmb-app`, `spmb-queue`, `spmb-scheduler`, `spmb-postgres-19`, `spmb-redis`) sudah tidak tampil.
