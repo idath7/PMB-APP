@@ -172,10 +172,7 @@ backup_database() {
 
   local backups_dir
   backups_dir="$(read_docker_env_var "SPMB_BACKUPS_DIR" "$DOCKER_ENV_FILE" || true)"
-  if [[ -z "$backups_dir" ]]; then
-    err "SPMB_BACKUPS_DIR belum diisi pada $DOCKER_ENV_FILE."
-    return 1
-  fi
+  backups_dir="${backups_dir:-./data/backups}"
 
   mkdir -p "$backups_dir"
   local ts
@@ -435,7 +432,8 @@ action_rollback() {
   warn "PENTING: Rollback image TIDAK membatalkan perubahan skema database secara otomatis."
   local backups_dir
   backups_dir="$(read_docker_env_var "SPMB_BACKUPS_DIR" "$DOCKER_ENV_FILE" || true)"
-  if [[ -n "$backups_dir" ]]; then
+  backups_dir="${backups_dir:-./data/backups}"
+  if [[ -d "$backups_dir" ]]; then
     local latest_bak
     latest_bak="$(ls -1t "${backups_dir}"/*.sql.gz 2>/dev/null | head -n 1 || true)"
     if [[ -n "$latest_bak" ]]; then

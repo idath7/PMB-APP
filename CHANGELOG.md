@@ -2,6 +2,12 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.27.1] - 2026-12-28
+
+### Diperbaiki
+- **Default Otomatis Folder Data Docker (`./data/*`):**
+  - Mengisi default siap pakai pada `docker-compose.yml`, `docker/.env.example`, dan `update.sh` (`SPMB_STORAGE_DIR=./data/storage`, `SPMB_PG_DATA_DIR=./data/postgres`, `SPMB_REDIS_DATA_DIR=./data/redis`, `SPMB_BACKUPS_DIR=./data/backups`) sehingga operator tidak lagi direpotkan mengisi 4 path manual atau terkena error `mkdir: cannot create directory ''` (tetap bisa diubah ke path lain kapan saja).
+
 ## [1.27.0] - 2026-12-28
 
 ### Ditambahkan

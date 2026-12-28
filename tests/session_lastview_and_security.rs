@@ -270,14 +270,14 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
         "docker/Dockerfile must support configurable SPMB_UID and SPMB_GID for bind-mount permissions"
     );
     for var in [
-        "SPMB_STORAGE_DIR:?",
-        "SPMB_PG_DATA_DIR:?",
-        "SPMB_REDIS_DATA_DIR:?",
-        "SPMB_BACKUPS_DIR:?",
+        "SPMB_STORAGE_DIR:-./data/storage",
+        "SPMB_PG_DATA_DIR:-./data/postgres",
+        "SPMB_REDIS_DATA_DIR:-./data/redis",
+        "SPMB_BACKUPS_DIR:-./data/backups",
         "APP_KEY:?",
         "POSTGRES_PASSWORD:?",
     ] {
-        assert!(compose.contains(var), "docker-compose.yml must require {var}");
+        assert!(compose.contains(var), "docker-compose.yml must configure {var}");
     }
     assert!(
         compose.contains("POSTGRES_SHARED_BUFFERS") && compose.contains("REDIS_MAXMEMORY"),

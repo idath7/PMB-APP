@@ -95,12 +95,10 @@ Langkah deploy pertama kali di Linux:
 
 ```bash
 cp docker/.env.example .env
-# Isi APP_KEY, APP_PORT, POSTGRES_PASSWORD, dan SPMB_*_DIR (disarankan path absolut)
+# Wajib isi: APP_KEY, APP_PORT, POSTGRES_PASSWORD (SPMB_*_DIR otomatis default ke ./data/*)
 nano .env
 
-set -a && source .env && set +a
-mkdir -p "$SPMB_STORAGE_DIR" "$SPMB_PG_DATA_DIR" "$SPMB_REDIS_DATA_DIR" "$SPMB_BACKUPS_DIR"
-chown -R "${SPMB_UID:-1000}:${SPMB_GID:-1000}" "$SPMB_STORAGE_DIR" "$SPMB_BACKUPS_DIR"
+mkdir -p data/storage data/backups data/postgres data/redis && chown -R 1000:1000 data/storage data/backups
 
 docker compose pull
 docker compose up -d

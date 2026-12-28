@@ -125,11 +125,11 @@ TRUSTED_PROXIES=127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1
 SPMB_UID=1000
 SPMB_GID=1000
 
-# Path absolut Linux untuk data persisten (WAJIB diisi)
-SPMB_STORAGE_DIR=/srv/spmb/storage
-SPMB_PG_DATA_DIR=/srv/spmb/postgres
-SPMB_REDIS_DATA_DIR=/srv/spmb/redis
-SPMB_BACKUPS_DIR=/srv/spmb/backups
+# Folder data otomatis di ./data/* sebelah docker-compose.yml (opsional diubah)
+SPMB_STORAGE_DIR=./data/storage
+SPMB_PG_DATA_DIR=./data/postgres
+SPMB_REDIS_DATA_DIR=./data/redis
+SPMB_BACKUPS_DIR=./data/backups
 
 # PostgreSQL 19 (hanya diterapkan saat initdb pertama ketika folder data kosong)
 POSTGRES_DB=spmb
@@ -154,12 +154,13 @@ REDIS_URL=
 
 ## 4. Siapkan Folder Bind Mount Host & Hak Akses
 
-```bash
-set -a && source .env && set +a
+Cukup 1 perintah sederhana (bila memakai lokasi default `./data/*`):
 
-sudo mkdir -p "$SPMB_STORAGE_DIR" "$SPMB_PG_DATA_DIR" "$SPMB_REDIS_DATA_DIR" "$SPMB_BACKUPS_DIR"
-sudo chown -R "${SPMB_UID:-1000}:${SPMB_GID:-1000}" "$SPMB_STORAGE_DIR" "$SPMB_BACKUPS_DIR"
+```bash
+mkdir -p data/storage data/backups data/postgres data/redis && chown -R 1000:1000 data/storage data/backups
 ```
+
+*(Bila Anda memindahkan `SPMB_*_DIR` ke path kustom di `.env`, buat dan `chown` path kustom tersebut untuk `storage` dan `backups`.)*
 
 > **Catatan kepemilikan folder:** Jangan ubah kepemilikan `$SPMB_PG_DATA_DIR` dan `$SPMB_REDIS_DATA_DIR` ke `SPMB_UID`; PostgreSQL 19 & Redis 8 mengelola UID internalnya sendiri.
 

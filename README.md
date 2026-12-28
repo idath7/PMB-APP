@@ -6,7 +6,7 @@ Dirancang khusus untuk kebutuhan sekolah & madrasah dengan fokus pada **aset 100
 
 ---
 
-## Fitur Utama (`v1.27.0`)
+## Fitur Utama (`v1.27.1`)
 
 - **Portal Publik & CMS Dinamis (`/`)**
   - Hero slider, banner informasi, alur & periode pendaftaran, program unggulan, linimasa tahapan, FAQ, widget bantuan WhatsApp, dan kustomisasi tipografi (8 font web lokal + unggah font kustom `.woff2`/`.ttf`).
@@ -91,12 +91,10 @@ mkdir -p /opt/spmb && cd /opt/spmb
 curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/docker-compose.yml -o docker-compose.yml
 curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/docker/.env.example -o .env
 curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/update.sh -o update.sh && chmod +x update.sh
-# Wajib isi: APP_KEY, APP_PORT, POSTGRES_PASSWORD, dan keempat SPMB_*_DIR (path absolut Linux)
+# Wajib isi: APP_KEY, APP_PORT, POSTGRES_PASSWORD (SPMB_*_DIR otomatis default ke ./data/*)
 nano .env
 
-set -a && source .env && set +a
-mkdir -p "$SPMB_STORAGE_DIR" "$SPMB_PG_DATA_DIR" "$SPMB_REDIS_DATA_DIR" "$SPMB_BACKUPS_DIR"
-chown -R "${SPMB_UID:-1000}:${SPMB_GID:-1000}" "$SPMB_STORAGE_DIR" "$SPMB_BACKUPS_DIR"
+mkdir -p data/storage data/backups data/postgres data/redis && chown -R 1000:1000 data/storage data/backups
 
 docker compose config
 docker compose pull
