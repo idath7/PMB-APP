@@ -100,7 +100,7 @@ async fn security_headers_and_version_changelog_shared_props_are_present(app: Ap
     app.seed(seeders::rbac).await;
     let admin = User::factory().super_admin().create().await?;
 
-    let response = app.get("/admin").acting_as(&admin).await;
+    let response = app.get("/admin").header("Host", "localhost").acting_as(&admin).await;
     response.assert_ok();
     assert_eq!(response.header("x-content-type-options"), Some("nosniff"));
     assert_eq!(response.header("x-frame-options"), Some("DENY"));
@@ -141,6 +141,107 @@ async fn security_headers_and_version_changelog_shared_props_are_present(app: Ap
         .has("changelog");
 
     assert!(!version::changelog_releases().is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn plain_http_ip_disables_history_encryption_and_coop_while_https_and_localhost_enable_both(
+    app: Application,
+) -> laravel::Result<()> {
+    use app::http::middleware::security_headers::is_trustworthy_origin;
+
+    assert!(is_trustworthy_origin(true, "spmb.example"));
+    assert!(is_trustworthy_origin(false, "localhost"));
+    assert!(is_trustworthy_origin(false, "sub.localhost"));
+    assert!(is_trustworthy_origin(false, "127.0.0.1"));
+    assert!(is_trustworthy_origin(false, "[::1]"));
+    assert!(!is_trustworthy_origin(false, "192.168.10.5"));
+    assert!(!is_trustworthy_origin(false, "203.0.113.25"));
+    assert!(!is_trustworthy_origin(false, "spmb.example"));
+
+    app.seed(seeders::rbac).await;
+    let admin = User::factory().super_admin().create().await?;
+
+    // 1. Plain HTTP via LAN/server IP: COOP omitted & encryptHistory = false (initial HTML + Inertia XHR)
+    let http_ip_login_html = app
+        .get("/panitia/auth")
+        .header("Host", "192.168.10.5:8007")
+        .header("X-Forwarded-Proto", "http")
+        .await;
+    http_ip_login_html.assert_ok();
+    assert_eq!(http_ip_login_html.header("cross-origin-opener-policy"), None);
+    assert_eq!(http_ip_login_html.header("x-frame-options"), Some("DENY"));
+    assert!(http_ip_login_html.header("content-security-policy").is_some());
+    let inertia_version = http_ip_login_html.assert_inertia().page().version.clone();
+    assert!(!http_ip_login_html.assert_inertia().page().encrypt_history);
+
+    // Login POST over plain HTTP IP succeeds and redirects cleanly; dashboard XHR visit keeps encryptHistory = false
+    app.post("/panitia/auth")
+        .header("Host", "192.168.10.5:8007")
+        .header("X-Forwarded-Proto", "http")
+        .header("X-Inertia", "true")
+        .header("X-Inertia-Version", inertia_version.as_str())
+        .form([("email", admin.email.as_str()), ("password", "password")])
+        .await
+        .assert_redirect_to("/admin");
+
+    let http_ip_admin = app
+        .get("/admin")
+        .acting_as(&admin)
+        .header("Host", "192.168.10.5:8007")
+        .header("X-Forwarded-Proto", "http")
+        .header("X-Inertia", "true")
+        .header("X-Inertia-Version", inertia_version.as_str())
+        .await;
+    http_ip_admin.assert_ok();
+    assert_eq!(http_ip_admin.header("cross-origin-opener-policy"), None);
+    assert!(!http_ip_admin.assert_inertia().page().encrypt_history);
+
+    // Logout POST over plain HTTP IP redirects cleanly and login XHR keeps encryptHistory = false
+    app.post("/admin/logout")
+        .acting_as(&admin)
+        .header("Host", "192.168.10.5:8007")
+        .header("X-Forwarded-Proto", "http")
+        .header("X-Inertia", "true")
+        .header("X-Inertia-Version", inertia_version.as_str())
+        .await
+        .assert_redirect_to("/panitia/auth");
+
+    let http_ip_after_logout = app
+        .get("/panitia/auth")
+        .header("Host", "192.168.10.5:8007")
+        .header("X-Forwarded-Proto", "http")
+        .header("X-Inertia", "true")
+        .header("X-Inertia-Version", inertia_version.as_str())
+        .await;
+    http_ip_after_logout.assert_ok();
+    assert!(!http_ip_after_logout.assert_inertia().page().encrypt_history);
+
+    // 2. HTTPS behind reverse proxy: COOP = same-origin & encryptHistory = true
+    let https_admin = app
+        .get("/admin")
+        .acting_as(&admin)
+        .header("Host", "spmb.example")
+        .header("X-Forwarded-Proto", "https")
+        .header("X-Inertia", "true")
+        .header("X-Inertia-Version", inertia_version.as_str())
+        .await;
+    https_admin.assert_ok();
+    assert_eq!(https_admin.header("cross-origin-opener-policy"), Some("same-origin"));
+    assert!(https_admin.assert_inertia().page().encrypt_history);
+
+    // 3. Loopback HTTP (localhost): trustworthy origin -> COOP = same-origin & encryptHistory = true
+    let localhost_page = app
+        .get("/panitia/auth")
+        .header("Host", "localhost:8007")
+        .header("X-Forwarded-Proto", "http")
+        .header("X-Inertia", "true")
+        .header("X-Inertia-Version", inertia_version.as_str())
+        .await;
+    localhost_page.assert_ok();
+    assert_eq!(localhost_page.header("cross-origin-opener-policy"), Some("same-origin"));
+    assert!(localhost_page.assert_inertia().page().encrypt_history);
 
     Ok(())
 }

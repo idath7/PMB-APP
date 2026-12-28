@@ -2,6 +2,12 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.29.3] - 2026-12-28
+
+### Diperbaiki
+- **Perbaikan Login, Logout & Navigasi Tidak Merespons saat Diakses via HTTP IP Server:**
+  - Enkripsi riwayat navigasi browser dan header `Cross-Origin-Opener-Policy` kini aktif otomatis hanya pada koneksi aman (`HTTPS` atau `localhost`/`127.0.0.1`), sehingga akses lewat alamat IP server HTTP biasa (`http://<IP>:<PORT>`) tidak lagi membeku saat login/logout dan tidak memunculkan peringatan browser maupun keharusan muat ulang manual.
+
 ## [1.29.2] - 2026-12-28
 
 ### Diperbaiki

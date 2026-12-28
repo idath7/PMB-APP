@@ -1,3 +1,4 @@
+use laravel::http::{Next, middleware};
 use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
 use serde::Serialize;
@@ -5,7 +6,7 @@ use serde::Serialize;
 use crate::actions::in_app_notifications::{self, AUDIENCE_ADMIN, AUDIENCE_APPLICANT};
 use crate::actions::rbac::{self, RoleSummary};
 use crate::config::version;
-use crate::http::middleware::last_view;
+use crate::http::middleware::{last_view, security_headers};
 use crate::models::{AdmissionWorkflowConfig, SchoolSetting, User, UserPreference};
 use crate::support::admin_auth;
 
@@ -220,6 +221,19 @@ impl inertia::Middleware for HandleInertiaRequests {
     }
 
     fn configure(&self, config: inertia::Config) -> inertia::Config {
-        config.encrypt_history(true)
+        // Inertia history encryption requires browser Web Crypto (`window.crypto.subtle`),
+        // which is unavailable on plain HTTP LAN/server-IP origins and throws `Unable to encrypt history`.
+        // Enable it dynamically per request inside `adaptive_inertia_history_encryption`.
+        config.encrypt_history(false)
     }
+}
+
+/// Enables Inertia client-side history encryption only on trustworthy browser origins
+/// (HTTPS or loopback) so plain-HTTP IP/LAN navigation (login, logout, SPA transitions)
+/// never freezes waiting on unavailable `window.crypto.subtle`.
+#[middleware]
+pub async fn adaptive_inertia_history_encryption(request: Request, next: Next) -> Response {
+    let trustworthy = security_headers::is_trustworthy_origin(request.is_secure(), &request.host());
+    let _ = inertia::encrypt_history(trustworthy);
+    next.run(request).await
 }

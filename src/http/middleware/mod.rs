@@ -3,10 +3,10 @@ mod handle_inertia_requests;
 pub mod last_view;
 mod localize;
 mod rbac;
-mod security_headers;
+pub mod security_headers;
 
 pub use api_access::restrict_api_access;
-pub use handle_inertia_requests::HandleInertiaRequests;
+pub use handle_inertia_requests::{HandleInertiaRequests, adaptive_inertia_history_encryption};
 pub use last_view::track_last_view;
 pub use localize::localize_app;
 pub use rbac::{
