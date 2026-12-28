@@ -3840,7 +3840,7 @@ dependencies = [
 
 [[package]]
 name = "spmb"
-version = "1.29.1"
+version = "1.29.2"
 dependencies = [
  "flate2",
  "laravel-rust",

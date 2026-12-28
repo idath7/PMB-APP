@@ -266,10 +266,10 @@ pub async fn update(
         "MTs" => "MTs",
         "SMA" => "SMA",
         "MA" => "MA",
+        "SMK" => "SMK",
         "Pesantren" => "Pesantren",
         "PKBM" => "PKBM",
-        "Umum" => "Umum",
-        _ => "SMK",
+        _ => "Umum",
     }
     .to_owned();
 

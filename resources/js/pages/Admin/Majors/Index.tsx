@@ -93,7 +93,7 @@ export default function MajorsIndex({ majors }: { majors: MajorRow[] }) {
         <>
             <Head title="Jurusan / Peminatan" />
             <PageHeader
-                title="Master Jurusan / Peminatan SMA/SMK"
+                title="Master Jurusan / Program / Peminatan"
                 description={`Total ${totalActiveMajors} jurusan aktif dengan total daya tampung ${totalQuota} kursi`}
                 icon={<BookOpen className="h-6 w-6" />}
                 iconBgClass="bg-[#0ac282]"
@@ -205,7 +205,7 @@ export default function MajorsIndex({ majors }: { majors: MajorRow[] }) {
                                 required
                                 value={form.data.code}
                                 onChange={(e) => form.setData('code', e.target.value)}
-                                placeholder="RPL"
+                                placeholder="REG"
                                 className="w-full rounded-[2px] border border-[var(--border-input)] bg-[var(--surface-input)] px-3 py-2 text-[13px] outline-none focus:border-[#01a9ac]"
                             />
                             {form.errors.code && (
@@ -219,7 +219,7 @@ export default function MajorsIndex({ majors }: { majors: MajorRow[] }) {
                                 required
                                 value={form.data.name}
                                 onChange={(e) => form.setData('name', e.target.value)}
-                                placeholder="Rekayasa Perangkat Lunak"
+                                placeholder="Program Reguler"
                                 className="w-full rounded-[2px] border border-[var(--border-input)] bg-[var(--surface-input)] px-3 py-2 text-[13px] outline-none focus:border-[#01a9ac]"
                             />
                             {form.errors.name && (

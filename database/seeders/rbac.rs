@@ -23,7 +23,7 @@ const PERMISSION_DEFS: &[(&str, &str, &str, &str)] = &[
         "majors.manage",
         "Master SPMB",
         "Kelola Jurusan / Peminatan",
-        "Menambah, mengubah, dan mengatur daya tampung jurusan SMA/SMK.",
+        "Menambah, mengubah, dan mengatur daya tampung jurusan / program / peminatan.",
     ),
     (
         "tracks.manage",

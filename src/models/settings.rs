@@ -729,8 +729,8 @@ impl SchoolSetting {
 
         create!(SchoolSetting {
             app_name: "Portal SPMB",
-            school_name: "SMK Negeri Portal SPMB",
-            school_level: "SMK",
+            school_name: "Sekolah / Lembaga",
+            school_level: "Umum",
             regional_locale: "id-ID",
             timezone: "Asia/Jakarta",
             date_format: "dd/MM/yyyy",

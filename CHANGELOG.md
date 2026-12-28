@@ -2,6 +2,13 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.29.2] - 2026-12-28
+
+### Diperbaiki
+- **Tampilan & Data Bawaan Netral untuk Semua Jenjang:**
+  - Menghapus label bawaan `SMK Negeri Portal SPMB` dan jenjang bawaan `SMK` menjadi netral (`Sekolah / Lembaga` dan `Umum`) agar langsung cocok untuk SD, MI, SMP, MTs, SMA, MA, SMK, Pesantren, PKBM, maupun lembaga pendidikan lain (pilihan jenjang `SMK` tetap tersedia di Pengaturan; nama/jenjang yang sudah diubah sendiri tidak ditimpa).
+  - Menetralkan contoh program awal (`REG`, `UNG`, `BHS`, `SAI`), deskripsi izin jurusan, dan judul/placeholder halaman **Master Jurusan / Program / Peminatan**.
+
 ## [1.29.1] - 2026-12-28
 
 ### Diperbaiki
