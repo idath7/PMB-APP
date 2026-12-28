@@ -102,7 +102,7 @@ Saat `.env` belum ada, `./update.sh` otomatis menjalankan **Setup Wizard (`--ini
 
 *(Pada repositori `git clone`, Anda tetap bisa memaksa tarik GHCR lewat `./update.sh --mode image`, atau build manual via `docker compose -f docker-compose.yml -f docker/docker-compose.build.yml up -d --build`.)*
 
-Panduan lengkap deploy langkah demi langkah tersedia di [`docs/DEPLOY_DOCKER.md`](docs/DEPLOY_DOCKER.md). Panduan mesin CI/CD mandiri gratis pengganti GitHub Actions (**Woodpecker CI v3**) tersedia di [`docs/WOODPECKER_CI.md`](docs/WOODPECKER_CI.md). Panduan reverse proxy **Nginx**, **Nginx Proxy Manager (NPM)**, **Caddy**, SSE real-time, serta integrasi API ekosistem mandiri tersedia di [`docker/REVERSE_PROXY_SSE.md`](docker/REVERSE_PROXY_SSE.md).
+Panduan lengkap deploy langkah demi langkah tersedia di [`docs/DEPLOY_DOCKER.md`](docs/DEPLOY_DOCKER.md). Panduan reverse proxy **Nginx**, **Nginx Proxy Manager (NPM)**, **Caddy**, SSE real-time, serta integrasi API ekosistem mandiri tersedia di [`docker/REVERSE_PROXY_SSE.md`](docker/REVERSE_PROXY_SSE.md).
 
 ---
 

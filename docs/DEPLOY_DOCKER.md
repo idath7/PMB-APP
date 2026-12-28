@@ -4,7 +4,7 @@ Panduan menjalankan **Portal Web SPMB** di server **Linux Docker Production** se
 
 Prinsip utama:
 - **Hybrid Otomatis:** `./update.sh` otomatis mengenali isi folder — mode **`image`** (tanpa `git clone`, menarik image jadi dari GHCR) atau mode **`source`** (`git clone`, build langsung di server dengan cache dependensi Rust).
-- **100% Aset Offline:** tampilan web, font lokal, bahasa Indonesia, dan aplikasi sudah dibundel di dalam image (`linux/amd64`, dibuat otomatis oleh GitHub Actions `.github/workflows/ci.yml` **atau** mesin CI mandiri gratis **Woodpecker CI v3** — lihat [`docs/WOODPECKER_CI.md`](WOODPECKER_CI.md)).
+- **100% Aset Offline:** tampilan web, font lokal, bahasa Indonesia, dan aplikasi sudah dibundel di dalam image (`linux/amd64`, dibuat otomatis melalui pipeline CI hanya setelah seluruh tes lulus).
 - **Versi Base Image Terkini & Active LTS:** `node:26-trixie-slim`, `rust:1-slim-trixie`, `debian:trixie-slim` + `libssl3t64`, `postgres:19-alpine`, `redis:8-alpine`.
 - **Lokasi `.env` Standar:** `docker-compose.yml` dan `.env` selalu berdampingan di folder mana saja pilihan Anda.
 - **Port Anti-Konflik:** `postgres` dan `redis` terkunci di jaringan internal Docker (tanpa port host); hanya container `app` yang membuka 1 port kosong pilihan Anda (`APP_PORT`).

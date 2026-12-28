@@ -11,7 +11,6 @@ graphify-out
 docs
 .agents
 .woodpecker.yml
-docker/woodpecker
 .env
 .env.*
 **/.env
