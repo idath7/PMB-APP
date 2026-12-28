@@ -263,7 +263,7 @@ Jalankan dari folder tempat `docker-compose.yml` dan `update.sh` berada:
 | `./update.sh` | Buka menu interaktif (atau Setup Wizard otomatis bila `.env` belum ada) |
 | `./update.sh --mode image\|source` | Paksa mode tertentu (default `auto`, mengikuti isi folder atau `SPMB_DEPLOY_MODE` di `.env`) |
 | `./update.sh --init` | Setup awal otomatis (`.env`, kunci acak, folder data, pull/build, migrasi & data awal) |
-| `./update.sh --smart` | **Jalur A:** tarik image baru + backup DB + `up -d` + migrasi. **Jalur B:** `git fetch`, lewati rebuild jika hanya docs/skrip berubah, backup DB jika ada migrasi baru, build & migrasi |
+| `./update.sh --smart` | **Jalur A:** tarik image baru + backup DB + `up -d` + migrasi + `docker image prune -f`. **Jalur B:** `git fetch`, lewati rebuild jika hanya docs/skrip berubah, backup DB jika ada migrasi baru, build, migrasi & `docker image prune -f` |
 | `./update.sh --pull-only` | **Jalur A:** unduh image terbaru. **Jalur B:** cek commit baru tanpa menyentuh container |
 | `./update.sh --apply-env` | Validasi & terapkan perubahan `.env` (`docker compose up -d`) |
 | `./update.sh --pin-tag 1.28.0` | Kunci ke versi image GHCR tertentu (khusus mode `image`) |
@@ -271,6 +271,7 @@ Jalankan dari folder tempat `docker-compose.yml` dan `update.sh` berada:
 | `./update.sh --rollback` | Kembalikan ke image sebelumnya dengan aman |
 | `./update.sh --status` | Lihat mode aktif, versi, image/commit, dan status seluruh container |
 | `./update.sh --self-update` | Perbarui file `update.sh` sendiri langsung ke versi terbaru (menu `[10]`) |
+| `./update.sh --prune` | Bersihkan layer yatim (`docker image prune -f`) atau semua image tak terpakai + cache build (menu `[11]`) |
 
 ### 9.2 Mengubah Isi `.env`
 **Jangan** memakai `docker compose restart` (tidak membaca ulang `.env`). Gunakan `./update.sh --apply-env` atau `docker compose up -d`.
@@ -319,14 +320,20 @@ cd ..
 rm -rf "<nama-folder-spmb>"
 ```
 
-### 11.4 *(Opsional)* Hapus image Docker untuk hemat ruang disk
+### 11.4 *(Opsional)* Hapus image & bersihkan ruang disk Docker (`docker image prune`)
 Jalankan hanya bila **tidak ada instansi SPMB lain** di server yang memakai image tersebut:
 ```bash
 docker image rm ghcr.io/idath7/pmb-app:latest
 # Opsional bila tidak dipakai aplikasi lain di server:
 docker image rm postgres:19-alpine redis:8-alpine
+
+# Bersihkan sisa layer yatim (<none>) secara aman (tidak menyentuh image aktif aplikasi lain)
+docker image prune -f
+
+# Opsional: bersihkan cache build Docker bila sebelumnya memakai mode git clone (source build)
+docker builder prune -f
 ```
-*(Jika suatu image masih dipakai container lain, Docker otomatis menolaknya sehingga aplikasi lain tetap aman.)*
+*(Jika suatu image masih dipakai container lain, Docker otomatis menolaknya sehingga aplikasi lain tetap aman. Untuk membersihkan seluruh image yang tidak dipakai container mana pun sekaligus, gunakan `docker image prune -a`.)*
 
 ### 11.5 Pastikan sudah bersih
 ```bash

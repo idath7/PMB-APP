@@ -17,6 +17,7 @@
 #   ./update.sh --backup         # Backup database pg_dump ke SPMB_BACKUPS_DIR
 #   ./update.sh --rollback       # Rollback aman ke image sebelumnya
 #   ./update.sh --status         # Cek mode deploy, versi aplikasi, digest/commit & status container
+#   ./update.sh --prune          # Bersihkan image & cache Docker lama (docker image prune)
 #   ./update.sh --self-update    # Perbarui file update.sh langsung ke versi terbaru
 #   ./update.sh --mode MODE      # Paksa mode: auto (default) | image | source
 # ==============================================================================
@@ -278,19 +279,90 @@ rotate_preupdate_backups() {
   done < <(ls -1t "${dir}"/spmb-preupdate-*.sql.gz 2>/dev/null || true)
 }
 
+rollback_tag_ref() {
+  local prefix
+  prefix="$(read_docker_env_var "CONTAINER_PREFIX" "$DOCKER_ENV_FILE" || true)"
+  printf '%s-rollback:last' "${prefix:-spmb}"
+}
+
 save_last_good_image() {
-  local cur_ref cur_id cur_digest
+  local cur_ref cur_id cur_digest rb_tag
   cur_ref="$(running_app_image_ref)"
   cur_id="$(running_app_image_id)"
   cur_digest=""
   if [[ -n "$cur_id" ]]; then
+    rb_tag="$(rollback_tag_ref)"
+    docker tag "$cur_id" "$rb_tag" 2>/dev/null || true
     cur_digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$cur_id" 2>/dev/null || true)"
   fi
   if [[ -n "$cur_digest" ]]; then
     printf '%s\n' "$cur_digest" > "$LAST_GOOD_IMAGE_FILE"
+  elif [[ -n "$cur_id" ]]; then
+    printf '%s\n' "$(rollback_tag_ref)" > "$LAST_GOOD_IMAGE_FILE"
   elif [[ -n "$cur_ref" ]]; then
     printf '%s\n' "$cur_ref" > "$LAST_GOOD_IMAGE_FILE"
   fi
+}
+
+cleanup_dangling_images() {
+  info "Membersihkan layer image yatim lama (docker image prune -f)..."
+  docker image prune -f || warn "Pembersihan layer yatim dilewati (non-fatal)."
+}
+
+action_prune_docker() {
+  if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+    err "Docker daemon tidak aktif atau tidak dapat diakses."
+    return 1
+  fi
+
+  printf '\n%s=== BERSIHKAN IMAGE & CACHE DOCKER LAMA ===%s\n' "$C_BOLD" "$C_RESET"
+  docker system df || true
+  printf '\n'
+
+  if [[ "$AUTO_YES" == "1" ]]; then
+    cleanup_dangling_images
+    ok "Pembersihan image yatim selesai."
+    docker system df || true
+    return 0
+  fi
+
+  printf 'Pilih tingkat pembersihan:\n'
+  printf '  [1] Ringan & Aman  — docker image prune -f (hanya layer yatim <none>, image bertag & rollback aman)\n'
+  printf '  [2] Menyeluruh     — docker image prune -a -f + docker builder prune -f (hapus semua image tak terpakai & cache build)\n'
+  printf '  [0] Batal          — keluar tanpa menghapus apa pun\n\n'
+
+  local pchoice
+  read -r -p "Pilih [1/2/0, default 1]: " pchoice
+  if [[ -n "$pchoice" ]] && is_cancel_input "$pchoice"; then
+    info "Pembersihan Docker dibatalkan."
+    return 0
+  fi
+
+  case "${pchoice:-1}" in
+    1)
+      cleanup_dangling_images
+      ok "Layer image yatim berhasil dibersihkan."
+      ;;
+    2)
+      warn "Mode menyeluruh akan menghapus SEMUA image yang tidak sedang dipakai container mana pun di server ini (termasuk cadangan rollback & cache build)."
+      if ! confirm_prompt "Yakin lanjutkan pembersihan menyeluruh (docker image prune -a -f + builder prune)?"; then
+        info "Pembersihan Docker dibatalkan."
+        return 0
+      fi
+      info "Menjalankan docker image prune -a -f..."
+      docker image prune -a -f
+      info "Menjalankan docker builder prune -f..."
+      docker builder prune -f
+      ok "Seluruh image tak terpakai & cache build berhasil dibersihkan."
+      ;;
+    *)
+      warn "Pilihan tidak dikenal. Pembersihan dibatalkan."
+      return 0
+      ;;
+  esac
+
+  printf '\nRingkasan ruang disk Docker sesudah pembersihan:\n'
+  docker system df || true
 }
 
 update_env_image_tag() {
@@ -542,7 +614,9 @@ action_smart_update_source() {
       info "Menjalankan migrasi database (spmb migrate --force)..."
       compose_exec_mode source exec -T app spmb migrate --force
     fi
-    wait_for_app_healthy
+    if wait_for_app_healthy; then
+      cleanup_dangling_images
+    fi
   elif [[ "$NEED_COMPOSE_UP" == "1" ]]; then
     info "Menerapkan perubahan konfigurasi Compose (tanpa rebuild)..."
     compose_exec_mode source up -d
@@ -609,7 +683,9 @@ action_smart_update() {
   info "Menjalankan migrasi database (idempotent: spmb migrate --force)..."
   docker compose -f "$COMPOSE_FILE" exec -T app spmb migrate --force
 
-  wait_for_app_healthy
+  if wait_for_app_healthy; then
+    cleanup_dangling_images
+  fi
   ok "Smart Update selesai! Versi aktif sekarang: $(running_app_version)"
 }
 
@@ -695,6 +771,15 @@ action_rollback() {
     docker pull "$target"
     SPMB_IMAGE="${repo_part}" SPMB_IMAGE_TAG="${digest_part}" docker compose -f "$COMPOSE_FILE" up -d
     warn "Untuk menjaga digest ini setelah restart berikutnya, perbarui SPMB_IMAGE_TAG di $DOCKER_ENV_FILE secara manual."
+  elif [[ "$target" == *":"* ]]; then
+    local repo_part="${target%:*}"
+    local tag_part="${target##*:}"
+    if ! docker image inspect "$target" >/dev/null 2>&1; then
+      err "Image lokal '${target}' tidak ditemukan di Docker."
+      return 1
+    fi
+    info "Mengembalikan container ke snapshot lokal ${target}..."
+    SPMB_IMAGE="${repo_part}" SPMB_IMAGE_TAG="${tag_part}" docker compose -f "$COMPOSE_FILE" up -d
   else
     if [[ ! "$target" =~ ^[A-Za-z0-9._-]+$ ]]; then
       err "Tag rollback '${target}' tidak valid."
@@ -1215,6 +1300,7 @@ Pemakaian:
   ./update.sh --backup        Backup database pg_dump (.sql.gz) ke SPMB_BACKUPS_DIR
   ./update.sh --rollback      Rollback aman ke image sebelumnya
   ./update.sh --status        Tampilkan mode aktif, versi aplikasi, image/commit & status container
+  ./update.sh --prune         Bersihkan layer/image & cache Docker lama (docker image prune)
   ./update.sh --self-update   Perbarui file update.sh langsung ke versi terbaru
 
 Opsi tambahan:
@@ -1256,11 +1342,12 @@ interactive_menu() {
     printf '  [8] Setup Awal Ulang / Cek Folder & Migrasi (--init)\n'
     printf '  [9] Ganti Mode Sesi (auto / image / source)\n'
     printf '  [10] Perbarui File update.sh (--self-update)\n'
+    printf '  [11] Bersihkan Image & Cache Docker Lama (--prune)\n'
     printf '  [0] Keluar\n'
     printf '%s================================================================%s\n' "$C_CYAN" "$C_RESET"
 
     local choice
-    read -r -p "Pilih menu [0-10]: " choice
+    read -r -p "Pilih menu [0-11]: " choice
     case "$choice" in
       1) action_smart_update || true ;;
       2) action_pull_only || true ;;
@@ -1286,12 +1373,13 @@ interactive_menu() {
         fi
         ;;
       10) action_self_update || true ;;
+      11) action_prune_docker || true ;;
       0|q|Q|batal|Batal)
         info "Keluar dari Terminal Updater."
         exit 0
         ;;
       *)
-        warn "Pilihan tidak dikenal. Masukkan angka 0 hingga 10."
+        warn "Pilihan tidak dikenal. Masukkan angka 0 hingga 11."
         ;;
     esac
   done
@@ -1327,6 +1415,7 @@ main() {
       --backup) action="backup" ;;
       --rollback) action="rollback" ;;
       --status) action="status" ;;
+      --prune) action="prune" ;;
       --self-update) action="self_update" ;;
       -y|--yes) AUTO_YES=1 ;;
       -h|--help)
@@ -1361,6 +1450,7 @@ main() {
     backup) backup_database "spmb-cli" ;;
     rollback) action_rollback ;;
     status) action_status ;;
+    prune) action_prune_docker ;;
     self_update) action_self_update ;;
   esac
 }

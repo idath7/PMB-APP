@@ -260,10 +260,15 @@ fn production_deploy_script_uses_clean_rbac_seeder_and_no_dummy_credentials() {
         update_sh.contains("spmb admin:setup"),
         "update.sh must mention CLI admin:setup alternative"
     );
+    assert!(
+        update_sh.contains("docker image prune -f") && update_sh.contains("--prune"),
+        "update.sh must provide safe docker image prune both post-update and via --prune"
+    );
 
     let deploy_doc = std::fs::read_to_string("docs/DEPLOY_DOCKER.md").expect("read docs/DEPLOY_DOCKER.md");
     assert!(deploy_doc.contains("spmb db:seed rbac --force"));
     assert!(!deploy_doc.contains("superadmin@spmb.local"));
     assert!(deploy_doc.contains("/setup"));
     assert!(deploy_doc.contains("spmb admin:setup"));
+    assert!(deploy_doc.contains("docker image prune -f"));
 }
