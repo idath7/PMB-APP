@@ -1611,7 +1611,7 @@ pub async fn submit_admin_force_password_change(
         }),
     )?;
 
-    let fresh_cookie = admin_auth::build_admin_cookie(&user, false)?;
+    let fresh_cookie = admin_auth::build_admin_cookie_for_request(&user, false, &request)?;
 
     Ok(Redirect::to("/admin").with_cookie(fresh_cookie))
 }
@@ -1640,7 +1640,7 @@ async fn finish_admin_login(
     )
     .await;
 
-    let admin_cookie = admin_auth::build_admin_cookie(&user, remember)?;
+    let admin_cookie = admin_auth::build_admin_cookie_for_request(&user, remember, request)?;
 
     if user.must_change_password {
         inertia::flash(
@@ -2154,5 +2154,6 @@ pub async fn admin_logout(
     session.forget(admin_auth::ADMIN_INTENDED_SESSION_KEY);
     inertia.clear_history();
 
-    Ok(Redirect::to(admin_auth::ADMIN_LOGIN_PATH).without_cookie(admin_auth::removal_admin_cookie()))
+    Ok(Redirect::to(admin_auth::ADMIN_LOGIN_PATH)
+        .without_cookie(admin_auth::removal_admin_cookie_for_request(&request)))
 }

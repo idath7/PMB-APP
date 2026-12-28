@@ -852,16 +852,6 @@ action_init_setup() {
       spmb_gid="$cur_gid"
     fi
 
-    local app_url=""
-    while true; do
-      read -r -p "URL publik aplikasi (contoh https://spmb.sekolah.sch.id): " app_url
-      app_url="${app_url%/}"
-      if [[ "$app_url" =~ ^https?://[^[:space:]]+$ ]]; then
-        break
-      fi
-      warn "Masukkan URL valid diawali http:// atau https://"
-    done
-
     local app_port=""
     while true; do
       read -r -p "Port aplikasi kosong di server (1024-65535): " app_port
@@ -876,6 +866,18 @@ action_init_setup() {
         continue
       fi
       break
+    done
+
+    local default_url="http://localhost:${app_port}"
+    local app_url=""
+    while true; do
+      read -r -p "URL aplikasi [Enter = ${default_url} (fleksibel multi-domain otomatis)]: " app_url
+      app_url="${app_url:-$default_url}"
+      app_url="${app_url%/}"
+      if [[ "$app_url" =~ ^https?://[^[:space:]]+$ ]]; then
+        break
+      fi
+      warn "Masukkan URL valid diawali http:// atau https://, atau tekan Enter untuk mode multi-domain otomatis."
     done
 
     local bind_choice bind_host

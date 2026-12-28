@@ -287,3 +287,81 @@ async fn og_image_upload_validates_raster_magic_bytes_rbac_and_hides_storage_pat
 
     Ok(())
 }
+
+#[laravel::test]
+async fn localhost_app_url_adapts_seo_qr_and_secure_cookie_across_multiple_domains(
+    app: Application,
+) -> laravel::Result<()> {
+    app.seed(seeders::rbac).await;
+    app.seed(seeders::spmb_master).await;
+
+    let mut portal = PortalContent::current().await?;
+    update!(portal {
+        seo_config_json: Some(PortalSeoConfig {
+            site_url_override: None,
+            allow_indexing: true,
+            ..PortalSeoConfig::default()
+        }),
+    })
+    .await?;
+
+    // Multiple domains served by one app instance when APP_URL is localhost
+    app.get("/")
+        .header("Host", "spmb-a.example")
+        .header("X-Forwarded-Proto", "https")
+        .await
+        .assert_ok()
+        .assert_head()
+        .link("canonical", "https://spmb-a.example/")
+        .meta("og:url", "https://spmb-a.example/");
+
+    app.get("/")
+        .header("Host", "spmb-b.example")
+        .header("X-Forwarded-Proto", "https")
+        .await
+        .assert_ok()
+        .assert_head()
+        .link("canonical", "https://spmb-b.example/")
+        .meta("og:url", "https://spmb-b.example/");
+
+    // QR verification URLs adapt cleanly to each active domain while preserving valid HMAC signatures
+    let token = "multidomaintoken123456";
+    let url_a = app::actions::documents::qr_verification_url_with_base(token, Some("https://spmb-a.example"));
+    let url_b = app::actions::documents::qr_verification_url_with_base(token, Some("https://spmb-b.example"));
+    assert!(url_a.starts_with("https://spmb-a.example/verifikasi/multidomaintoken123456?sig="));
+    assert!(url_b.starts_with("https://spmb-b.example/verifikasi/multidomaintoken123456?sig="));
+
+    // Admin login cookie adapts Secure flag per incoming request scheme
+    let admin = User::factory().super_admin().create().await?;
+    let https_login = app
+        .post("/panitia/auth")
+        .header("Host", "spmb-a.example")
+        .header("X-Forwarded-Proto", "https")
+        .form([("email", admin.email.as_str()), ("password", "password")])
+        .await;
+    https_login.assert_redirect_to("/admin");
+    let https_cookie = https_login
+        .header("set-cookie")
+        .expect("HTTPS login must issue Set-Cookie header");
+    assert!(
+        https_cookie.to_ascii_lowercase().contains("; secure"),
+        "HTTPS request must emit Secure cookie even when APP_URL is localhost: {https_cookie}"
+    );
+
+    let http_login = app
+        .post("/panitia/auth")
+        .header("Host", "localhost:8080")
+        .header("X-Forwarded-Proto", "http")
+        .form([("email", admin.email.as_str()), ("password", "password")])
+        .await;
+    http_login.assert_redirect_to("/admin");
+    let http_cookie = http_login
+        .header("set-cookie")
+        .expect("HTTP login must issue Set-Cookie header");
+    assert!(
+        !http_cookie.to_ascii_lowercase().contains("; secure"),
+        "HTTP localhost request must not emit Secure cookie: {http_cookie}"
+    );
+
+    Ok(())
+}

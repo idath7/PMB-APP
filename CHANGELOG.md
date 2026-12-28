@@ -2,6 +2,13 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.29.0] - 2026-12-28
+
+### Ditambahkan
+- **Dukungan Multi-Domain Otomatis (`APP_URL=http://localhost`):**
+  - Saat `APP_URL` dibiarkan `http://localhost` (atau kosong), aplikasi otomatis menyesuaikan alamat **QR Code** (kartu peserta, surat diterima, formulir cetak, halaman verifikasi), **SEO / Open Graph / Canonical URL**, dan flag keamanan **cookie HTTPS** mengikuti domain yang sedang dibuka pengunjung (aman di balik reverse proxy).
+  - Setup Wizard `./update.sh --init` kini meminta `APP_PORT` terlebih dahulu dan menawarkan `Enter` langsung untuk mode fleksibel multi-domain otomatis (`http://localhost:<PORT>`), sambil tetap menerima domain tetap bila diinginkan.
+
 ## [1.28.0] - 2026-12-28
 
 ### Ditambahkan

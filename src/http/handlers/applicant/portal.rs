@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use laravel::auth::Authenticated;
-use laravel::http::UploadedFile;
+use laravel::http::{Request, UploadedFile};
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
@@ -115,7 +115,7 @@ struct TrackWithDocs {
     documents: Vec<TrackDocumentRequirement>,
 }
 
-pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
+pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Page> {
     let school = SchoolSetting::current().await?;
 
     let active_year = AcademicYear::query()
@@ -241,8 +241,9 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
             (Vec::new(), Vec::new(), None, Vec::new(), false, None, None)
         };
 
+    let origin = crate::actions::seo::resolve_request_origin(&request);
     let qr_svg = registration.as_ref().map(|reg| {
-        let url = documents::qr_verification_url(&reg.qr_token);
+        let url = documents::qr_verification_url_with_base(&reg.qr_token, Some(&origin));
         documents::render_qr_svg(&url, 150)
     });
 
@@ -1050,15 +1051,20 @@ pub async fn submit(
 pub async fn download_card_pdf(
     Authenticated(user): Authenticated<User>,
     registration: Registration,
+    request: Request,
 ) -> laravel::Result<Response> {
     if registration.user_id != user.id {
         laravel::abort!(404);
     }
 
-    render_card_pdf_response(&registration).await
+    let origin = crate::actions::seo::resolve_request_origin(&request);
+    render_card_pdf_response(&registration, Some(&origin)).await
 }
 
-pub(crate) async fn render_card_pdf_response(registration: &Registration) -> laravel::Result<Response> {
+pub(crate) async fn render_card_pdf_response(
+    registration: &Registration,
+    qr_base_url: Option<&str>,
+) -> laravel::Result<Response> {
     let school = SchoolSetting::current().await?;
     let wave = AdmissionWave::find_or_fail(registration.wave_id).await?;
     let year = AcademicYear::find_or_fail(wave.academic_year_id).await?;
@@ -1116,6 +1122,7 @@ pub(crate) async fn render_card_pdf_response(registration: &Registration) -> lar
         major_choices,
         status_label: registration.status.to_uppercase(),
         qr_token: registration.qr_token.clone(),
+        qr_base_url: qr_base_url.map(str::to_owned),
         generated_at: datetime::format_now(&dt_cfg),
     };
 
@@ -1132,15 +1139,20 @@ pub(crate) async fn render_card_pdf_response(registration: &Registration) -> lar
 pub async fn download_skl_pdf(
     Authenticated(user): Authenticated<User>,
     registration: Registration,
+    request: Request,
 ) -> laravel::Result<Response> {
     if registration.user_id != user.id {
         laravel::abort!(404);
     }
 
-    render_skl_pdf_response(&registration).await
+    let origin = crate::actions::seo::resolve_request_origin(&request);
+    render_skl_pdf_response(&registration, Some(&origin)).await
 }
 
-pub(crate) async fn render_skl_pdf_response(registration: &Registration) -> laravel::Result<Response> {
+pub(crate) async fn render_skl_pdf_response(
+    registration: &Registration,
+    qr_base_url: Option<&str>,
+) -> laravel::Result<Response> {
     if registration.status != "accepted" && registration.status != "reregistered" {
         laravel::abort!(404);
     }
@@ -1211,6 +1223,7 @@ pub(crate) async fn render_skl_pdf_response(registration: &Registration) -> lara
             "-".to_owned()
         },
         qr_token: registration.qr_token.clone(),
+        qr_base_url: qr_base_url.map(str::to_owned),
         generated_at: datetime::format_now_long(&dt_cfg),
     };
 
@@ -1304,9 +1317,10 @@ async fn load_school_logo_pdf_jpeg(school: &SchoolSetting) -> Option<Vec<u8>> {
 pub(crate) async fn render_form_pdf_response(
     registration: &Registration,
     as_download: bool,
+    qr_base_url: Option<&str>,
 ) -> laravel::Result<Response> {
     let school = SchoolSetting::current().await?;
-    let sheet = crate::actions::form_print::build_filled_form_sheet(registration).await?;
+    let sheet = crate::actions::form_print::build_filled_form_sheet(registration, qr_base_url).await?;
     let assets = crate::actions::form_print::load_print_pdf_assets(&school).await;
     let bytes = documents::generate_registration_form_pdf(&sheet, &assets);
     let reg_slug = sheet
@@ -1345,22 +1359,26 @@ pub async fn download_form_pdf(
     Authenticated(user): Authenticated<User>,
     registration: Registration,
     Query(query): Query<crate::actions::form_print::PdfDownloadQuery>,
+    request: Request,
 ) -> laravel::Result<Response> {
     if registration.user_id != user.id {
         laravel::abort!(404);
     }
     let as_download = query.download.as_deref() == Some("1");
-    render_form_pdf_response(&registration, as_download).await
+    let origin = crate::actions::seo::resolve_request_origin(&request);
+    render_form_pdf_response(&registration, as_download, Some(&origin)).await
 }
 
 pub async fn show_form_print(
     Authenticated(user): Authenticated<User>,
     registration: Registration,
+    request: Request,
 ) -> laravel::Result<Page> {
     if registration.user_id != user.id {
         laravel::abort!(404);
     }
-    let sheet = crate::actions::form_print::build_filled_form_sheet(&registration).await?;
+    let origin = crate::actions::seo::resolve_request_origin(&request);
+    let sheet = crate::actions::form_print::build_filled_form_sheet(&registration, Some(&origin)).await?;
     let pdf_url = format!("/portal/registrations/{}/form.pdf?download=1", registration.id);
     Ok(inertia::render(
         "Print/RegistrationFormPrint",

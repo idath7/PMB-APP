@@ -490,7 +490,7 @@ pub async fn update_password_admin(
     )
     .await;
 
-    let fresh_cookie = admin_auth::build_admin_cookie(&user, false)?;
+    let fresh_cookie = admin_auth::build_admin_cookie_for_request(&user, false, &request)?;
     inertia::flash(
         "toast",
         "Kata sandi berhasil diperbarui. Sesi perangkat lain otomatis dikeluarkan demi keamanan.",

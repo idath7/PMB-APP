@@ -30,7 +30,12 @@ fn origin_from_url(raw: &str) -> Option<String> {
         ("http://", r)
     };
     let authority = rest.split(['/', '?', '#']).next()?;
-    if authority.is_empty() || authority.contains('@') {
+    if authority.is_empty()
+        || authority.contains('@')
+        || authority
+            .chars()
+            .any(|c| c.is_whitespace() || c == '\\' || c.is_control())
+    {
         return None;
     }
     Some(format!("{scheme}{authority}"))
@@ -41,13 +46,11 @@ fn is_local_origin(origin: &str) -> bool {
     lower.contains("://localhost") || lower.contains("://127.0.0.1") || lower.contains("://[::1]")
 }
 
-/// Resolves the canonical public origin for `<link rel="canonical">`, `og:url`, `og:image`,
-/// `robots.txt`, and `sitemap.xml` across local dev, Docker HTTPS proxies, and custom domains.
-pub fn resolve_public_origin(request: &Request, seo: &PortalSeoConfig) -> String {
-    if let Some(override_origin) = sanitize_seo_origin(seo.site_url_override.as_deref()) {
-        return override_origin;
-    }
-
+/// Resolves the active base origin for multi-domain deployments.
+/// Honors `APP_URL` when locked to a non-local domain; when `APP_URL` is unset,
+/// empty, or points to localhost/loopback, automatically adapts to the incoming
+/// request's origin (`scheme://host[:port]`).
+pub fn resolve_request_origin(request: &Request) -> String {
     let req_origin = origin_from_url(&request.full_url());
 
     if let Ok(app_url) = std::env::var("APP_URL")
@@ -62,6 +65,16 @@ pub fn resolve_public_origin(request: &Request, seo: &PortalSeoConfig) -> String
     }
 
     req_origin.unwrap_or_else(|| "http://localhost:8000".to_owned())
+}
+
+/// Resolves the canonical public origin for `<link rel="canonical">`, `og:url`, `og:image`,
+/// `robots.txt`, and `sitemap.xml` across local dev, Docker HTTPS proxies, and multiple domains.
+pub fn resolve_public_origin(request: &Request, seo: &PortalSeoConfig) -> String {
+    if let Some(override_origin) = sanitize_seo_origin(seo.site_url_override.as_deref()) {
+        return override_origin;
+    }
+
+    resolve_request_origin(request)
 }
 
 fn infer_image_type(path: &str) -> Option<ImageType> {

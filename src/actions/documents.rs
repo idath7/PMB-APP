@@ -135,10 +135,15 @@ pub fn verify_qr_hmac_signature(qr_token: &str, provided: &str) -> bool {
         == 0
 }
 
-pub fn qr_verification_url(qr_token: &str) -> String {
-    let base = std::env::var("APP_URL").unwrap_or_else(|_| "http://localhost:8000".to_owned());
+pub fn qr_verification_url_with_base(qr_token: &str, base_url: Option<&str>) -> String {
+    let fallback = std::env::var("APP_URL").unwrap_or_else(|_| "http://localhost:8000".to_owned());
+    let base = base_url.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&fallback);
     let sig = qr_hmac_signature(qr_token);
     format!("{}/verifikasi/{}?sig={}", base.trim_end_matches('/'), qr_token, sig)
+}
+
+pub fn qr_verification_url(qr_token: &str) -> String {
+    qr_verification_url_with_base(qr_token, None)
 }
 
 pub fn render_qr_svg(content: &str, size_px: u32) -> String {
@@ -444,6 +449,7 @@ pub struct RegistrationCardPdfData {
     pub major_choices: Vec<String>,
     pub status_label: String,
     pub qr_token: String,
+    pub qr_base_url: Option<String>,
     pub generated_at: String,
 }
 
@@ -540,7 +546,7 @@ pub fn generate_registration_card_pdf(data: &RegistrationCardPdfData) -> Vec<u8>
     }
 
     // Verification QR Box (Bottom Left)
-    let qr_url = qr_verification_url(&data.qr_token);
+    let qr_url = qr_verification_url_with_base(&data.qr_token, data.qr_base_url.as_deref());
     let sig = qr_hmac_signature(&data.qr_token);
     pdf_draw_qr(&mut c, &qr_url, 42.0, 185.0, 128.0);
 
@@ -614,6 +620,7 @@ pub struct AcceptanceLetterPdfData {
     pub final_score: String,
     pub reregistration_status: String,
     pub qr_token: String,
+    pub qr_base_url: Option<String>,
     pub generated_at: String,
 }
 
@@ -729,7 +736,7 @@ pub fn generate_acceptance_letter_pdf(data: &AcceptanceLetterPdfData) -> Vec<u8>
     pdf_draw_text(&mut c, f_bold, 11.0, 60.0, 355.0, &decision_banner);
 
     // QR Code & Signature
-    let qr_url = qr_verification_url(&data.qr_token);
+    let qr_url = qr_verification_url_with_base(&data.qr_token, data.qr_base_url.as_deref());
     let sig = qr_hmac_signature(&data.qr_token);
     pdf_draw_qr(&mut c, &qr_url, 46.0, 180.0, 120.0);
 
@@ -1720,7 +1727,7 @@ pub fn generate_registration_form_pdf(
         let box_top = y;
         let box_h = decl_h.max(qr_h);
         if let Some(token) = sheet.qr_token.as_ref().filter(|_| !sheet.is_blank && cfg.show_qr_code) {
-            let qr_url = qr_verification_url(token);
+            let qr_url = qr_verification_url_with_base(token, sheet.qr_base_url.as_deref());
             pdf_draw_qr(&mut c, &qr_url, margin_x + inner_w - 46.0, box_top - 46.0, 44.0);
         }
         if !decl_lines.is_empty() {

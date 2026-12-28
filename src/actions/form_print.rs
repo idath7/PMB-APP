@@ -75,6 +75,8 @@ pub struct PrintableFormSheet {
     pub documents: Vec<PrintableDocumentItem>,
     pub declaration_text: String,
     pub qr_token: Option<String>,
+    #[serde(skip)]
+    pub qr_base_url: Option<String>,
     pub qr_svg: Option<String>,
     pub qr_validation_code: Option<String>,
     pub applicant_name_for_sig: Option<String>,
@@ -327,7 +329,10 @@ fn build_sections(
         .collect()
 }
 
-pub async fn build_filled_form_sheet(registration: &Registration) -> laravel::Result<PrintableFormSheet> {
+pub async fn build_filled_form_sheet(
+    registration: &Registration,
+    qr_base_url: Option<&str>,
+) -> laravel::Result<PrintableFormSheet> {
     let school = SchoolSetting::current().await?;
     let form_config = school.effective_form_config();
     let print_config = school.print_form_config_view();
@@ -386,7 +391,7 @@ pub async fn build_filled_form_sheet(registration: &Registration) -> laravel::Re
 
     let qr_enabled = print_config.show_qr_code;
     let (qr_token, qr_svg, qr_validation_code) = if qr_enabled {
-        let url = documents::qr_verification_url(&registration.qr_token);
+        let url = documents::qr_verification_url_with_base(&registration.qr_token, qr_base_url);
         let svg = documents::render_qr_svg(&url, 110);
         let code = documents::qr_hmac_signature(&registration.qr_token);
         (Some(registration.qr_token.clone()), Some(svg), Some(code))
@@ -444,6 +449,7 @@ pub async fn build_filled_form_sheet(registration: &Registration) -> laravel::Re
         documents: documents_list,
         declaration_text: form_config.declaration_text,
         qr_token,
+        qr_base_url: qr_base_url.map(str::to_owned),
         qr_svg,
         qr_validation_code,
         applicant_name_for_sig: Some(registration.full_name.clone()),
@@ -555,6 +561,7 @@ pub async fn build_blank_form_sheet() -> laravel::Result<PrintableFormSheet> {
         documents: documents_list,
         declaration_text: form_config.declaration_text,
         qr_token: None,
+        qr_base_url: None,
         qr_svg: None,
         qr_validation_code: None,
         applicant_name_for_sig: None,

@@ -215,7 +215,8 @@ pub async fn verify_qr(
 
     let (verified, card, qr_svg) = if let Some(reg) = reg {
         let valid_sig = hmac_verified.unwrap_or(true);
-        let url = documents::qr_verification_url(&reg.qr_token);
+        let origin = seo::resolve_request_origin(&request);
+        let url = documents::qr_verification_url_with_base(&reg.qr_token, Some(&origin));
         let svg = documents::render_qr_svg(&url, 140);
         (valid_sig, Some(build_public_summary(&reg).await?), Some(svg))
     } else {

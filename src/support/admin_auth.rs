@@ -47,7 +47,7 @@ fn constant_time_eq(a: &str, b: &str) -> bool {
     a.bytes().zip(b.bytes()).fold(0u8, |acc, (lhs, rhs)| acc | (lhs ^ rhs)) == 0
 }
 
-pub fn should_use_secure_cookie() -> bool {
+pub fn should_use_secure_cookie_for_request(request: Option<&Request>) -> bool {
     if let Ok(explicit) = std::env::var("SESSION_SECURE_COOKIE") {
         let lower = explicit.trim().to_ascii_lowercase();
         if matches!(lower.as_str(), "true" | "1" | "yes") {
@@ -57,12 +57,19 @@ pub fn should_use_secure_cookie() -> bool {
             return false;
         }
     }
+    if let Some(req) = request {
+        return req.full_url().trim_start().to_ascii_lowercase().starts_with("https://");
+    }
     std::env::var("APP_URL")
         .map(|u| u.trim().to_ascii_lowercase().starts_with("https://"))
         .unwrap_or(false)
 }
 
-pub fn build_admin_cookie(user: &User, remember: bool) -> laravel::Result<Cookie> {
+pub fn should_use_secure_cookie() -> bool {
+    should_use_secure_cookie_for_request(None)
+}
+
+fn build_admin_cookie_with_secure(user: &User, remember: bool, secure: bool) -> laravel::Result<Cookie> {
     let now_ts = laravel::now().timestamp().as_second();
     let lifetime_secs = if remember {
         REMEMBER_ADMIN_LIFETIME_SECS
@@ -83,7 +90,7 @@ pub fn build_admin_cookie(user: &User, remember: bool) -> laravel::Result<Cookie
         .path("/")
         .http_only(true)
         .same_site(SameSite::Lax)
-        .secure(should_use_secure_cookie());
+        .secure(secure);
 
     if remember {
         cookie = cookie.max_age(30.days());
@@ -94,12 +101,16 @@ pub fn build_admin_cookie(user: &User, remember: bool) -> laravel::Result<Cookie
     Ok(cookie)
 }
 
-pub fn removal_admin_cookie() -> Cookie {
+pub fn build_admin_cookie_for_request(user: &User, remember: bool, request: &Request) -> laravel::Result<Cookie> {
+    build_admin_cookie_with_secure(user, remember, should_use_secure_cookie_for_request(Some(request)))
+}
+
+pub fn removal_admin_cookie_for_request(request: &Request) -> Cookie {
     Cookie::new(ADMIN_COOKIE_NAME, "")
         .path("/")
         .http_only(true)
         .same_site(SameSite::Lax)
-        .secure(should_use_secure_cookie())
+        .secure(should_use_secure_cookie_for_request(Some(request)))
 }
 
 /// Authenticates Admin/Committee users exclusively from the encrypted `spmb_admin_session` cookie.

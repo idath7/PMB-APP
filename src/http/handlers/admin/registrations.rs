@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use laravel::auth::Authenticated;
 use laravel::db::{self, col};
 use laravel::hash;
+use laravel::http::Request;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::numeric::Decimal;
@@ -1322,35 +1323,43 @@ pub async fn save_scores(
 pub async fn download_card_pdf(
     Authenticated(user): Authenticated<User>,
     registration: Registration,
+    request: Request,
 ) -> laravel::Result<Response> {
     ensure_in_major_scope(&user, registration.id).await?;
-    applicant::portal::render_card_pdf_response(&registration).await
+    let origin = crate::actions::seo::resolve_request_origin(&request);
+    applicant::portal::render_card_pdf_response(&registration, Some(&origin)).await
 }
 
 pub async fn download_skl_pdf(
     Authenticated(user): Authenticated<User>,
     registration: Registration,
+    request: Request,
 ) -> laravel::Result<Response> {
     ensure_in_major_scope(&user, registration.id).await?;
-    applicant::portal::render_skl_pdf_response(&registration).await
+    let origin = crate::actions::seo::resolve_request_origin(&request);
+    applicant::portal::render_skl_pdf_response(&registration, Some(&origin)).await
 }
 
 pub async fn download_form_pdf(
     Authenticated(user): Authenticated<User>,
     registration: Registration,
     Query(query): Query<crate::actions::form_print::PdfDownloadQuery>,
+    request: Request,
 ) -> laravel::Result<Response> {
     ensure_in_major_scope(&user, registration.id).await?;
     let as_download = query.download.as_deref() == Some("1");
-    applicant::portal::render_form_pdf_response(&registration, as_download).await
+    let origin = crate::actions::seo::resolve_request_origin(&request);
+    applicant::portal::render_form_pdf_response(&registration, as_download, Some(&origin)).await
 }
 
 pub async fn show_form_print(
     Authenticated(user): Authenticated<User>,
     registration: Registration,
+    request: Request,
 ) -> laravel::Result<Page> {
     ensure_in_major_scope(&user, registration.id).await?;
-    let sheet = crate::actions::form_print::build_filled_form_sheet(&registration).await?;
+    let origin = crate::actions::seo::resolve_request_origin(&request);
+    let sheet = crate::actions::form_print::build_filled_form_sheet(&registration, Some(&origin)).await?;
     let pdf_url = format!("/admin/registrations/{}/form.pdf?download=1", registration.id);
     let back_url = format!("/admin/registrations/{}", registration.id);
     Ok(inertia::render(

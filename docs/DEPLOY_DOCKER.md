@@ -71,7 +71,7 @@ cd <nama-folder>
 ```
 
 ### Yang Otomatis Dikerjakan Saat `.env` Belum Ada
-- Meminta **3 hal saja**: `APP_URL`, `APP_PORT` (dicek otomatis bentrok/tidaknya), dan mode akses reverse proxy (`0.0.0.0` / `127.0.0.1`).
+- Meminta **3 hal saja**: `APP_PORT` (dicek otomatis bentrok/tidaknya), `APP_URL` (tekan **Enter** untuk mode fleksibel multi-domain otomatis `http://localhost:<PORT>`, atau ketik domain tetap jika ingin mengunci 1 domain), dan mode akses reverse proxy (`0.0.0.0` / `127.0.0.1`).
 - Membuat **`APP_KEY`**, **`POSTGRES_PASSWORD`**, **`REDIS_PASSWORD`**, dan **`.env`** (`chmod 600`) otomatis.
 - Membuat folder data `./data/*` beserta hak aksesnya otomatis.
 - Menarik image GHCR (Jalur A) **atau** membangun image lokal (Jalur B), menjalankan 5 container, `spmb migrate --force`, `spmb db:seed --force`, lalu mengecek kesehatan `/up`.
@@ -119,7 +119,9 @@ APP_NAME="Portal SPMB Sekolah Anda"
 APP_ENV=production
 APP_KEY=base64:<TEMPEL_APP_KEY_DI_SINI>
 APP_DEBUG=false
-APP_URL=https://spmb.sekolah.sch.id
+# Default fleksibel multi-domain (SEO, QR Code & cookie HTTPS otomatis ikut domain aktif).
+# Isi domain tetap (mis. https://spmb.sekolah.sch.id) hanya jika ingin mengunci 1 domain.
+APP_URL=http://localhost
 
 # 127.0.0.1 jika Nginx/Caddy di host yang sama; 0.0.0.0 jika NPM di container terpisah
 APP_BIND_HOST=0.0.0.0
