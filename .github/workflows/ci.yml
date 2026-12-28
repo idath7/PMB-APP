@@ -9,6 +9,11 @@ on:
             - 'docs/**'
     pull_request:
     workflow_dispatch:
+        inputs:
+            force_publish_only:
+                description: 'Langsung build & publish GHCR tanpa ulang tes (khusus darurat / rilis ulang)'
+                type: boolean
+                default: false
 
 permissions:
     contents: read
@@ -16,8 +21,8 @@ permissions:
 concurrency:
     group: ci-release-${{ github.ref }}
     # Aman batalkan run lama di main/PR karena Detect Changes selalu membandingkan HEAD
-    # terhadap revisi commit yang BENAR-BENAR terbit di GHCR :latest (bukan hanya commit terakhir),
-    # sehingga penyesuaian beruntun tidak pernah kehilangan perubahan maupun membuang waktu build lama.
+    # terhadap revisi commit yang BENAR-BENAR terbit di GHCR :latest, sehingga penyesuaian
+    # beruntun tidak pernah kehilangan perubahan kode maupun versi terbaru.
     cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
@@ -28,82 +33,132 @@ jobs:
             contents: read
             packages: read
         outputs:
+            rust: ${{ steps.filter.outputs.rust }}
+            frontend: ${{ steps.filter.outputs.frontend }}
             docker: ${{ steps.filter.outputs.docker }}
         steps:
             - uses: actions/checkout@v7
               with:
                   fetch-depth: 0
 
-            - name: Check whether Docker image inputs changed since live GHCR latest
+            - name: Detect changed areas since live GHCR latest (or PR base)
               id: filter
               env:
                   EVENT_NAME: ${{ github.event_name }}
                   REF: ${{ github.ref }}
                   AFTER: ${{ github.sha }}
+                  PR_BASE: ${{ github.event.pull_request.base.sha }}
+                  FORCE_PUBLISH_ONLY: ${{ inputs.force_publish_only }}
                   REPO: ${{ github.repository }}
                   GH_ACTOR: ${{ github.actor }}
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               run: |
                   set -euo pipefail
-                  if [[ "$EVENT_NAME" == "pull_request" ]]; then
-                    echo "docker=false" >> "$GITHUB_OUTPUT"
+
+                  if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+                    if [[ "$FORCE_PUBLISH_ONLY" == "true" ]]; then
+                      echo "rust=false" >> "$GITHUB_OUTPUT"
+                      echo "frontend=false" >> "$GITHUB_OUTPUT"
+                      echo "docker=true" >> "$GITHUB_OUTPUT"
+                      echo "Mode manual cepat: langsung build & publish GHCR."
+                    else
+                      echo "rust=true" >> "$GITHUB_OUTPUT"
+                      echo "frontend=true" >> "$GITHUB_OUTPUT"
+                      echo "docker=true" >> "$GITHUB_OUTPUT"
+                      echo "Mode manual penuh: Rust + Frontend + Publish GHCR."
+                    fi
                     exit 0
                   fi
-                  if [[ "$EVENT_NAME" == "workflow_dispatch" || "$REF" == refs/tags/* ]]; then
+
+                  if [[ "$REF" == refs/tags/* ]]; then
+                    echo "rust=true" >> "$GITHUB_OUTPUT"
+                    echo "frontend=true" >> "$GITHUB_OUTPUT"
                     echo "docker=true" >> "$GITHUB_OUTPUT"
+                    echo "Tag rilis terdeteksi: jalankan semua pemeriksaan & publish GHCR."
                     exit 0
                   fi
 
-                  repo_lower="$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
-                  last_sha=""
-                  token="$(curl -fsSL -u "${GH_ACTOR}:${GH_TOKEN}" \
-                    "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo_lower}:pull" 2>/dev/null \
-                    | jq -r '.token // empty' || true)"
+                  compare_base=""
+                  if [[ "$EVENT_NAME" == "pull_request" ]]; then
+                    compare_base="${PR_BASE:-}"
+                  else
+                    repo_lower="$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
+                    token="$(curl -fsSL -u "${GH_ACTOR}:${GH_TOKEN}" \
+                      "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo_lower}:pull" 2>/dev/null \
+                      | jq -r '.token // empty' || true)"
 
-                  if [[ -n "$token" ]]; then
-                    manifest="$(curl -fsSL -H "Authorization: Bearer ${token}" \
-                      -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
-                      "https://ghcr.io/v2/${repo_lower}/manifests/latest" 2>/dev/null || true)"
-                    config_digest="$(printf '%s' "$manifest" | jq -r '.config.digest // empty' 2>/dev/null || true)"
-                    if [[ -z "$config_digest" && -n "$manifest" ]]; then
-                      child_digest="$(printf '%s' "$manifest" | jq -r '(.manifests[] | select(.platform.architecture=="amd64" and .platform.os=="linux") | .digest) // .manifests[0].digest // empty' 2>/dev/null | head -n 1 || true)"
-                      if [[ -n "$child_digest" ]]; then
-                        manifest="$(curl -fsSL -H "Authorization: Bearer ${token}" \
-                          -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
-                          "https://ghcr.io/v2/${repo_lower}/manifests/${child_digest}" 2>/dev/null || true)"
-                        config_digest="$(printf '%s' "$manifest" | jq -r '.config.digest // empty' 2>/dev/null || true)"
+                    if [[ -n "$token" ]]; then
+                      manifest="$(curl -fsSL -H "Authorization: Bearer ${token}" \
+                        -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+                        "https://ghcr.io/v2/${repo_lower}/manifests/latest" 2>/dev/null || true)"
+                      config_digest="$(printf '%s' "$manifest" | jq -r '.config.digest // empty' 2>/dev/null || true)"
+                      if [[ -z "$config_digest" && -n "$manifest" ]]; then
+                        child_digest="$(printf '%s' "$manifest" | jq -r '(.manifests[] | select(.platform.architecture=="amd64" and .platform.os=="linux") | .digest) // .manifests[0].digest // empty' 2>/dev/null | head -n 1 || true)"
+                        if [[ -n "$child_digest" ]]; then
+                          manifest="$(curl -fsSL -H "Authorization: Bearer ${token}" \
+                            -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+                            "https://ghcr.io/v2/${repo_lower}/manifests/${child_digest}" 2>/dev/null || true)"
+                          config_digest="$(printf '%s' "$manifest" | jq -r '.config.digest // empty' 2>/dev/null || true)"
+                        fi
+                      fi
+                      if [[ -n "$config_digest" ]]; then
+                        compare_base="$(curl -fsSL -H "Authorization: Bearer ${token}" \
+                          "https://ghcr.io/v2/${repo_lower}/blobs/${config_digest}" 2>/dev/null \
+                          | jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' 2>/dev/null || true)"
                       fi
                     fi
-                    if [[ -n "$config_digest" ]]; then
-                      last_sha="$(curl -fsSL -H "Authorization: Bearer ${token}" \
-                        "https://ghcr.io/v2/${repo_lower}/blobs/${config_digest}" 2>/dev/null \
-                        | jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' 2>/dev/null || true)"
-                    fi
                   fi
 
-                  if [[ -z "$last_sha" ]] || ! git cat-file -e "${last_sha}^{commit}" 2>/dev/null; then
-                    echo "Revisi GHCR :latest belum terdeteksi di git ('${last_sha:-kosong}') -> wajib build & publish."
-                    echo "docker=true" >> "$GITHUB_OUTPUT"
+                  if [[ -z "$compare_base" ]] || ! git cat-file -e "${compare_base}^{commit}" 2>/dev/null; then
+                    echo "Basis perbandingan belum terdeteksi di git ('${compare_base:-kosong}') -> jalankan penuh."
+                    echo "rust=true" >> "$GITHUB_OUTPUT"
+                    echo "frontend=true" >> "$GITHUB_OUTPUT"
+                    if [[ "$EVENT_NAME" == "pull_request" ]]; then
+                      echo "docker=false" >> "$GITHUB_OUTPUT"
+                    else
+                      echo "docker=true" >> "$GITHUB_OUTPUT"
+                    fi
                     exit 0
                   fi
 
-                  echo "Membandingkan GHCR :latest (${last_sha:0:7}) -> HEAD (${AFTER:0:7})..."
-                  changed="$(git diff --name-only "$last_sha" "$AFTER")"
+                  echo "Membandingkan ${compare_base:0:7} -> ${AFTER:0:7}..."
+                  changed="$(git diff --name-only "$compare_base" "$AFTER")"
+                  rust_needed=false
+                  frontend_needed=false
                   docker_needed=false
+
                   while IFS= read -r f; do
                     [[ -z "$f" ]] && continue
                     case "$f" in
+                      src/*|database/*|tests/*|lang/*|resources/views/*|Cargo.toml|Cargo.lock|build.rs|CHANGELOG.md|.github/workflows/ci.yml)
+                        rust_needed=true
+                        ;;
+                    esac
+                    case "$f" in
+                      resources/*|public/*|package.json|package-lock.json|.npmrc|vite.config.ts|tsconfig.json|docker-compose.yml|.github/*)
+                        frontend_needed=true
+                        ;;
+                    esac
+                    case "$f" in
                       src/*|resources/*|public/*|database/*|lang/*|Cargo.toml|Cargo.lock|build.rs|CHANGELOG.md|package.json|package-lock.json|.npmrc|vite.config.ts|tsconfig.json|docker/Dockerfile|.dockerignore)
                         docker_needed=true
-                        break
                         ;;
                     esac
                   done <<< "$changed"
+
+                  if [[ "$EVENT_NAME" == "pull_request" ]]; then
+                    docker_needed=false
+                  fi
+
+                  echo "rust=${rust_needed}" >> "$GITHUB_OUTPUT"
+                  echo "frontend=${frontend_needed}" >> "$GITHUB_OUTPUT"
                   echo "docker=${docker_needed}" >> "$GITHUB_OUTPUT"
-                  echo "Docker rebuild needed: ${docker_needed}"
+                  echo "Ringkasan: rust=${rust_needed}, frontend=${frontend_needed}, docker=${docker_needed}"
 
     rust:
         name: Rust
+        needs: [changes]
+        if: needs.changes.outputs.rust == 'true'
         runs-on: ubuntu-latest
         services:
             postgres:
@@ -112,7 +167,7 @@ jobs:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
                 ports:
-                    - 5432:5432
+                    - 5432/tcp
                 options: >-
                     --health-cmd "pg_isready -U postgres"
                     --health-interval 5s
@@ -123,7 +178,7 @@ jobs:
             CARGO_INCREMENTAL: 0
             # Override .cargo/config.toml's shared local build-dir for rust-cache...
             CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
-            DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
+            DATABASE_URL: postgres://postgres:password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/laravel
         steps:
             - uses: actions/checkout@v7
 
@@ -146,6 +201,8 @@ jobs:
 
     frontend:
         name: Frontend
+        needs: [changes]
+        if: needs.changes.outputs.frontend == 'true'
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v7
@@ -171,6 +228,9 @@ jobs:
         name: Publish GHCR (linux/amd64)
         needs: [changes, rust, frontend]
         if: >-
+            !failure() && !cancelled() &&
+            (needs.rust.result == 'success' || needs.rust.result == 'skipped') &&
+            (needs.frontend.result == 'success' || needs.frontend.result == 'skipped') &&
             github.event_name != 'pull_request' &&
             (github.event_name == 'workflow_dispatch' ||
              startsWith(github.ref, 'refs/tags/') ||
