@@ -10,6 +10,7 @@ storage/logs
 graphify-out
 docs
 .agents
+.woodpecker.yml
 .env
 .env.*
 **/.env
