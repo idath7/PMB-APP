@@ -349,6 +349,8 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
             && update_sh.contains("action_init_setup")
             && update_sh.contains("action_self_update")
             && update_sh.contains("is_cancel_input")
+            && update_sh.contains("is_container_prefix_in_use")
+            && update_sh.contains("suggest_free_container_prefix")
             && update_sh.contains("generate_app_key")
             && update_sh.contains("is_port_in_use")
             && update_sh.contains("action_pin_tag")

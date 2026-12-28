@@ -740,6 +740,43 @@ is_port_in_use() {
   return 2
 }
 
+is_container_prefix_in_use() {
+  local prefix="$1"
+  local existing
+  existing="$(docker ps -a --format '{{.Names}}' 2>/dev/null || true)"
+  local suffix
+  for suffix in app queue scheduler postgres-19 redis; do
+    if printf '%s\n' "$existing" | grep -Fx "${prefix}-${suffix}" >/dev/null 2>&1; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+suggest_free_container_prefix() {
+  local folder_slug
+  folder_slug="$(basename -- "$SCRIPT_DIR" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9-' '-')"
+  folder_slug="${folder_slug#-}"
+  folder_slug="${folder_slug%-}"
+  folder_slug="${folder_slug:0:28}"
+
+  if [[ -n "$folder_slug" && "$folder_slug" != "spmb" ]] && ! is_container_prefix_in_use "$folder_slug"; then
+    printf '%s' "$folder_slug"
+    return 0
+  fi
+
+  local n=2
+  while (( n <= 99 )); do
+    local candidate="spmb-${n}"
+    if ! is_container_prefix_in_use "$candidate"; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+    n=$((n + 1))
+  done
+  printf 'spmb-%s' "$(date +%s)"
+}
+
 write_generated_env_file() {
   local app_url="$1"
   local app_port="$2"
@@ -749,6 +786,7 @@ write_generated_env_file() {
   local app_key="$6"
   local pg_pass="$7"
   local redis_pass="$8"
+  local container_prefix="${9:-spmb}"
 
   local template_url="https://raw.githubusercontent.com/idath7/PMB-APP/main/docker/.env.example"
   local src_tmp=""
@@ -767,6 +805,7 @@ write_generated_env_file() {
     while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
       local line="${raw_line%$'\r'}"
       case "$line" in
+        CONTAINER_PREFIX=*) printf 'CONTAINER_PREFIX=%s\n' "$container_prefix" ;;
         APP_KEY=*) printf 'APP_KEY=%s\n' "$app_key" ;;
         APP_URL=*) printf 'APP_URL=%s\n' "$app_url" ;;
         APP_BIND_HOST=*) printf 'APP_BIND_HOST=%s\n' "$bind_host" ;;
@@ -797,7 +836,7 @@ SPMB_IMAGE=ghcr.io/idath7/pmb-app
 SPMB_IMAGE_TAG=latest
 SPMB_PULL_POLICY=missing
 
-CONTAINER_PREFIX=spmb
+CONTAINER_PREFIX=${container_prefix}
 DOCKER_RESTART_POLICY=unless-stopped
 TZ=Asia/Jakarta
 
@@ -972,7 +1011,32 @@ action_init_setup() {
       fi
     done
 
+    local container_prefix="spmb"
+    if is_container_prefix_in_use "$container_prefix"; then
+      local suggested_prefix
+      suggested_prefix="$(suggest_free_container_prefix)"
+      warn "Terdeteksi container '${container_prefix}-*' sudah ada di Docker (instansi SPMB lain)."
+      while true; do
+        read -r -p "Prefix nama container baru [Enter = ${suggested_prefix}, 0 = batal]: " container_prefix
+        if [[ -n "$container_prefix" ]] && is_cancel_input "$container_prefix"; then
+          info "Setup dibatalkan. Tidak ada file yang dibuat."
+          return 0
+        fi
+        container_prefix="${container_prefix:-$suggested_prefix}"
+        if [[ ! "$container_prefix" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
+          warn "Gunakan huruf kecil, angka, '-', atau '_' (diawali huruf/angka)."
+          continue
+        fi
+        if is_container_prefix_in_use "$container_prefix"; then
+          warn "Nama '${container_prefix}-*' juga sudah dipakai container lain di Docker. Pilih prefix lain."
+          continue
+        fi
+        break
+      done
+    fi
+
     printf '\nRingkasan setup:\n'
+    printf '  Prefix Nama : %s (%s-app, %s-postgres-19, ...)\n' "$container_prefix" "$container_prefix" "$container_prefix"
     printf '  Port Host   : %s (%s)\n' "$app_port" "$bind_host"
     printf '  URL Aplikasi: %s\n' "$app_url"
     if ! confirm_prompt "Buat .env, siapkan folder data, dan jalankan stack sekarang?"; then
@@ -986,7 +1050,7 @@ action_init_setup() {
     redis_pass="$(generate_hex_secret)"
 
     info "Membuat $DOCKER_ENV_FILE lengkap dengan kunci & password acak kuat..."
-    write_generated_env_file "$app_url" "$app_port" "$bind_host" "$spmb_uid" "$spmb_gid" "$app_key" "$pg_pass" "$redis_pass"
+    write_generated_env_file "$app_url" "$app_port" "$bind_host" "$spmb_uid" "$spmb_gid" "$app_key" "$pg_pass" "$redis_pass" "$container_prefix"
     ok "$DOCKER_ENV_FILE berhasil dibuat (izin 600)."
   fi
 
