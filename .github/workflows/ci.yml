@@ -15,9 +15,10 @@ permissions:
 
 concurrency:
     group: ci-release-${{ github.ref }}
-    # Jangan batalkan build/publish yang sedang berjalan di main atau tag rilis
-    # (push beruntun di main otomatis mengantre agar rilis tidak pernah terputus di tengah).
-    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    # Aman batalkan run lama di main/PR karena Detect Changes selalu membandingkan HEAD
+    # terhadap revisi commit yang BENAR-BENAR terbit di GHCR :latest (bukan hanya commit terakhir),
+    # sehingga penyesuaian beruntun tidak pernah kehilangan perubahan maupun membuang waktu build lama.
+    cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
     changes:
@@ -33,22 +34,15 @@ jobs:
               with:
                   fetch-depth: 0
 
-            - name: Log in to GitHub Container Registry (read check)
-              if: github.event_name != 'pull_request'
-              uses: docker/login-action@v4
-              with:
-                  registry: ghcr.io
-                  username: ${{ github.actor }}
-                  password: ${{ secrets.GITHUB_TOKEN }}
-
-            - name: Check whether Docker image inputs changed
+            - name: Check whether Docker image inputs changed since live GHCR latest
               id: filter
               env:
                   EVENT_NAME: ${{ github.event_name }}
                   REF: ${{ github.ref }}
-                  BEFORE: ${{ github.event.before }}
                   AFTER: ${{ github.sha }}
                   REPO: ${{ github.repository }}
+                  GH_ACTOR: ${{ github.actor }}
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               run: |
                   set -euo pipefail
                   if [[ "$EVENT_NAME" == "pull_request" ]]; then
@@ -59,11 +53,42 @@ jobs:
                     echo "docker=true" >> "$GITHUB_OUTPUT"
                     exit 0
                   fi
-                  if [[ -z "$BEFORE" || "$BEFORE" =~ ^0+$ ]] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+
+                  repo_lower="$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
+                  last_sha=""
+                  token="$(curl -fsSL -u "${GH_ACTOR}:${GH_TOKEN}" \
+                    "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo_lower}:pull" 2>/dev/null \
+                    | jq -r '.token // empty' || true)"
+
+                  if [[ -n "$token" ]]; then
+                    manifest="$(curl -fsSL -H "Authorization: Bearer ${token}" \
+                      -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+                      "https://ghcr.io/v2/${repo_lower}/manifests/latest" 2>/dev/null || true)"
+                    config_digest="$(printf '%s' "$manifest" | jq -r '.config.digest // empty' 2>/dev/null || true)"
+                    if [[ -z "$config_digest" && -n "$manifest" ]]; then
+                      child_digest="$(printf '%s' "$manifest" | jq -r '(.manifests[] | select(.platform.architecture=="amd64" and .platform.os=="linux") | .digest) // .manifests[0].digest // empty' 2>/dev/null | head -n 1 || true)"
+                      if [[ -n "$child_digest" ]]; then
+                        manifest="$(curl -fsSL -H "Authorization: Bearer ${token}" \
+                          -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+                          "https://ghcr.io/v2/${repo_lower}/manifests/${child_digest}" 2>/dev/null || true)"
+                        config_digest="$(printf '%s' "$manifest" | jq -r '.config.digest // empty' 2>/dev/null || true)"
+                      fi
+                    fi
+                    if [[ -n "$config_digest" ]]; then
+                      last_sha="$(curl -fsSL -H "Authorization: Bearer ${token}" \
+                        "https://ghcr.io/v2/${repo_lower}/blobs/${config_digest}" 2>/dev/null \
+                        | jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' 2>/dev/null || true)"
+                    fi
+                  fi
+
+                  if [[ -z "$last_sha" ]] || ! git cat-file -e "${last_sha}^{commit}" 2>/dev/null; then
+                    echo "Revisi GHCR :latest belum terdeteksi di git ('${last_sha:-kosong}') -> wajib build & publish."
                     echo "docker=true" >> "$GITHUB_OUTPUT"
                     exit 0
                   fi
-                  changed="$(git diff --name-only "$BEFORE" "$AFTER")"
+
+                  echo "Membandingkan GHCR :latest (${last_sha:0:7}) -> HEAD (${AFTER:0:7})..."
+                  changed="$(git diff --name-only "$last_sha" "$AFTER")"
                   docker_needed=false
                   while IFS= read -r f; do
                     [[ -z "$f" ]] && continue
@@ -74,14 +99,6 @@ jobs:
                         ;;
                     esac
                   done <<< "$changed"
-                  if [[ "$docker_needed" == "false" ]]; then
-                    version="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)"
-                    image="ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
-                    if [[ -n "$version" ]] && ! docker manifest inspect "${image}:${version}" >/dev/null 2>&1; then
-                      echo "Image ${image}:${version} belum terbit di GHCR -> aktifkan build & publish."
-                      docker_needed=true
-                    fi
-                  fi
                   echo "docker=${docker_needed}" >> "$GITHUB_OUTPUT"
                   echo "Docker rebuild needed: ${docker_needed}"
 
@@ -190,6 +207,8 @@ jobs:
               uses: docker/metadata-action@v6
               with:
                   images: ${{ steps.meta_info.outputs.image }}
+                  labels: |
+                      org.opencontainers.image.revision=${{ github.sha }}
                   tags: |
                       type=ref,event=branch
                       type=semver,pattern={{version}}
