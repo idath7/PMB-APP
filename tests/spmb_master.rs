@@ -223,7 +223,7 @@ async fn flexible_wave_allows_empty_optional_schedules_and_enforces_payment_modu
     let admin = User::factory().admin().create().await?;
     rbac::assign_role_by_slug(admin.id, "admin_spmb", None).await?;
 
-    // Academic page exposes adaptive module flags for wave form
+    // Academic & Tracks pages expose adaptive module flags (payment/selection/major) cleanly
     app.get("/admin/academic")
         .acting_as(&admin)
         .await
@@ -232,6 +232,16 @@ async fn flexible_wave_allows_empty_optional_schedules_and_enforces_payment_modu
         .component("Admin/Academic/Index")
         .equals("paymentModuleEnabled", false)
         .has("announcementFeatureEnabled");
+
+    app.get("/admin/tracks")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Admin/Tracks/Index")
+        .equals("school.payment_module_enabled", false)
+        .equals("school.admission_config.selection_module_enabled", false)
+        .equals("school.admission_config.major_selection_enabled", true);
 
     app.post("/admin/academic-years")
         .acting_as(&admin)

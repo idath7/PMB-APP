@@ -1,4 +1,4 @@
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { Award, FileCheck2, Pencil, Plus, Sliders, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -8,6 +8,7 @@ import { AppModal } from '../../../components/ui/AppModal';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { CustomSelect } from '../../../components/ui/CustomSelect';
 import { ToggleRow } from '../../../components/ui/ToggleSwitch';
+import type { SharedProps } from '../../../types/spmb';
 
 interface AcademicYearOption {
     id: number;
@@ -62,9 +63,16 @@ interface TracksIndexProps {
 }
 
 export default function TracksIndex({ academicYears, selectedYearId, tracks }: TracksIndexProps) {
+    const { school } = usePage<SharedProps>().props;
     const confirm = useConfirm();
     const [selectedTrackId, setSelectedTrackId] = useState<number>(tracks[0]?.id ?? 0);
     const [activeTab, setActiveTab] = useState<'documents' | 'scoring'>('documents');
+
+    const paymentEnabled = school.payment_module_enabled;
+    const admissionCfg = school.admission_config;
+    const selectionEnabled = admissionCfg?.selection_module_enabled ?? false;
+    const majorSelectionEnabled = admissionCfg?.major_selection_enabled ?? true;
+    const effectiveTab: 'documents' | 'scoring' = selectionEnabled ? activeTab : 'documents';
 
     const [trackModalOpen, setTrackModalOpen] = useState(false);
     const [editingTrack, setEditingTrack] = useState<TrackItem | null>(null);
@@ -130,8 +138,8 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
             code: '',
             name: '',
             description: '',
-            max_major_choices: 2,
-            allow_second_choice_spillover: true,
+            max_major_choices: majorSelectionEnabled ? 2 : 1,
+            allow_second_choice_spillover: majorSelectionEnabled && selectionEnabled,
             is_free_override: false,
             is_active: true,
             sort_order: tracks.length + 1,
@@ -158,6 +166,18 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
 
     function submitTrack(event: FormEvent) {
         event.preventDefault();
+        trackForm.transform((data) => {
+            const maxChoices = majorSelectionEnabled ? data.max_major_choices : (editingTrack?.max_major_choices ?? 1);
+            const showSpillover = majorSelectionEnabled && selectionEnabled && maxChoices >= 2;
+            return {
+                ...data,
+                max_major_choices: maxChoices,
+                allow_second_choice_spillover: showSpillover
+                    ? data.allow_second_choice_spillover
+                    : (editingTrack?.allow_second_choice_spillover ?? false),
+                is_free_override: paymentEnabled ? data.is_free_override : (editingTrack?.is_free_override ?? false),
+            };
+        });
         if (editingTrack) {
             trackForm.put(`/admin/tracks/${editingTrack.id}`, {
                 preserveScroll: true,
@@ -300,30 +320,44 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
         router.delete(`/admin/track-scoring/${comp.id}`, { preserveScroll: true });
     }
 
+    const pageLabel = selectionEnabled ? 'Jalur, Syarat & Bobot' : 'Jalur & Syarat Berkas';
+    const showSpilloverToggle = majorSelectionEnabled && selectionEnabled && trackForm.data.max_major_choices >= 2;
+
     return (
         <>
-            <Head title="Jalur, Syarat & Bobot" />
+            <Head title={pageLabel} />
             <PageHeader
-                title="Jalur Pendaftaran Dinamis, Syarat Berkas & Bobot Nilai"
-                description="Konfigurasi bebas jalur SPMB beserta berkas wajib dan rumus bobot seleksi per jalur"
+                title={
+                    selectionEnabled
+                        ? 'Jalur Pendaftaran, Syarat Berkas & Bobot Nilai'
+                        : 'Jalur Pendaftaran & Syarat Berkas'
+                }
+                description={
+                    selectionEnabled
+                        ? 'Atur jalur SPMB beserta syarat berkas dan rumus bobot penilaian seleksi per jalur'
+                        : 'Atur jalur pendaftaran dan kelengkapan syarat berkas per jalur'
+                }
                 icon={<Sliders className="h-6 w-6" />}
                 iconBgClass="bg-[#fe9365]"
-                breadcrumbs={[{ label: 'Master SPMB' }, { label: 'Jalur, Syarat & Bobot' }]}
+                breadcrumbs={[{ label: 'Master SPMB' }, { label: pageLabel }]}
                 actions={
                     <div className="flex flex-wrap items-center gap-2.5">
-                        <CustomSelect
-                            value={selectedYearId ? String(selectedYearId) : ''}
-                            onChange={(val) => changeYear(Number(val))}
-                            options={academicYears.map((y) => ({
-                                value: String(y.id),
-                                label: `TA ${y.name}${y.is_active ? ' (Aktif)' : ''}`,
-                            }))}
-                            className="min-w-[175px]"
-                        />
+                        {academicYears.length > 0 && (
+                            <CustomSelect
+                                value={selectedYearId ? String(selectedYearId) : ''}
+                                onChange={(val) => changeYear(Number(val))}
+                                options={academicYears.map((y) => ({
+                                    value: String(y.id),
+                                    label: `TA ${y.name}${y.is_active ? ' (Aktif)' : ''}`,
+                                }))}
+                                className="min-w-[175px]"
+                            />
+                        )}
                         <button
                             type="button"
+                            disabled={academicYears.length === 0}
                             onClick={openCreateTrack}
-                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-[2px] bg-[#01a9ac] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#018e91]"
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-[2px] bg-[#01a9ac] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#018e91] disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             <Plus className="h-4 w-4" />
                             <span>Tambah Jalur</span>
@@ -337,63 +371,78 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
                 <div className="xl:col-span-4">
                     <AdmintyCard title={`Daftar Jalur (${tracks.length})`} noPadding>
                         <div className="divide-y divide-[var(--border-default)]">
-                            {tracks.map((track) => {
-                                const active = selectedTrack?.id === track.id;
-                                return (
-                                    <div
-                                        key={track.id}
-                                        className={`relative flex items-start justify-between gap-2 px-5 py-4 transition-colors ${
-                                            active
-                                                ? 'bg-[#01a9ac]/10'
-                                                : 'hover:bg-black/[0.02] dark:hover:bg-white/[0.03]'
-                                        }`}
-                                    >
-                                        {active && (
-                                            <span className="absolute top-0 left-0 h-full w-[3px] bg-[#01a9ac]" />
-                                        )}
-                                        <button
-                                            type="button"
-                                            onClick={() => setSelectedTrackId(track.id)}
-                                            className="min-w-0 flex-1 cursor-pointer text-left"
+                            {tracks.length === 0 ? (
+                                <div className="px-5 py-6 text-center text-[13px] text-[var(--text-muted)]">
+                                    {academicYears.length === 0
+                                        ? 'Buat Tahun Ajaran terlebih dahulu di menu Tapel & Gelombang.'
+                                        : 'Belum ada jalur pendaftaran. Klik tombol + Tambah Jalur untuk memulai.'}
+                                </div>
+                            ) : (
+                                tracks.map((track) => {
+                                    const active = selectedTrack?.id === track.id;
+                                    const summaryParts: string[] = [];
+                                    if (majorSelectionEnabled) {
+                                        summaryParts.push(`Maks ${track.max_major_choices} pilihan`);
+                                    }
+                                    summaryParts.push(`${track.documents.length} berkas`);
+                                    if (selectionEnabled) {
+                                        summaryParts.push(`${track.scoring_components.length} komponen nilai`);
+                                    }
+                                    return (
+                                        <div
+                                            key={track.id}
+                                            className={`relative flex items-start justify-between gap-2 px-5 py-4 transition-colors ${
+                                                active
+                                                    ? 'bg-[#01a9ac]/10'
+                                                    : 'hover:bg-black/[0.02] dark:hover:bg-white/[0.03]'
+                                            }`}
                                         >
-                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                <span className="text-[14px] font-semibold text-[var(--text-heading)]">
-                                                    {track.name}
-                                                </span>
-                                                <span className="rounded-[4px] bg-[#404E67] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                                                    {track.code}
-                                                </span>
-                                                {track.is_free_override && (
-                                                    <span className="rounded-[4px] bg-[#0ac282] px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                                                        Bebas Biaya
+                                            {active && (
+                                                <span className="absolute top-0 left-0 h-full w-[3px] bg-[#01a9ac]" />
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={() => setSelectedTrackId(track.id)}
+                                                className="min-w-0 flex-1 cursor-pointer text-left"
+                                            >
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <span className="text-[14px] font-semibold text-[var(--text-heading)]">
+                                                        {track.name}
                                                     </span>
-                                                )}
-                                            </div>
-                                            <p className="mt-1 mb-0 text-[12px] text-[var(--text-muted)]">
-                                                Maks {track.max_major_choices} pilihan · {track.documents.length} berkas
-                                                · {track.scoring_components.length} komponen nilai
-                                            </p>
-                                        </button>
+                                                    <span className="rounded-[4px] bg-[#404E67] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                                        {track.code}
+                                                    </span>
+                                                    {paymentEnabled && track.is_free_override && (
+                                                        <span className="rounded-[4px] bg-[#0ac282] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                                            Bebas Biaya
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <p className="mt-1 mb-0 text-[12px] text-[var(--text-muted)]">
+                                                    {summaryParts.join(' · ')}
+                                                </p>
+                                            </button>
 
-                                        <div className="flex shrink-0 items-center gap-1">
-                                            <button
-                                                type="button"
-                                                onClick={() => openEditTrack(track)}
-                                                className="cursor-pointer rounded p-1 text-[#01a9ac] hover:bg-[#01a9ac]/10"
-                                            >
-                                                <Pencil className="h-3.5 w-3.5" />
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => deleteTrack(track)}
-                                                className="cursor-pointer rounded p-1 text-[#fe5d70] hover:bg-[#fe5d70]/10"
-                                            >
-                                                <Trash2 className="h-3.5 w-3.5" />
-                                            </button>
+                                            <div className="flex shrink-0 items-center gap-1">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openEditTrack(track)}
+                                                    className="cursor-pointer rounded p-1 text-[#01a9ac] hover:bg-[#01a9ac]/10"
+                                                >
+                                                    <Pencil className="h-3.5 w-3.5" />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => deleteTrack(track)}
+                                                    className="cursor-pointer rounded p-1 text-[#fe5d70] hover:bg-[#fe5d70]/10"
+                                                >
+                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                </button>
+                                            </div>
                                         </div>
-                                    </div>
-                                );
-                            })}
+                                    );
+                                })
+                            )}
                         </div>
                     </AdmintyCard>
                 </div>
@@ -408,46 +457,52 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
                         >
                             {/* Adminty Material Tabs */}
                             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-default)]">
-                                <div className="flex">
+                                <div className="flex overflow-x-auto">
                                     <button
                                         type="button"
                                         onClick={() => setActiveTab('documents')}
-                                        className={`relative inline-flex cursor-pointer items-center gap-2 px-5 py-3 text-[13px] font-semibold ${
-                                            activeTab === 'documents' ? 'text-[#01a9ac]' : 'text-[var(--text-muted)]'
+                                        className={`relative inline-flex shrink-0 cursor-pointer items-center gap-2 px-4 py-3 text-[13px] font-semibold sm:px-5 ${
+                                            effectiveTab === 'documents' ? 'text-[#01a9ac]' : 'text-[var(--text-muted)]'
                                         }`}
                                     >
                                         <FileCheck2 className="h-4 w-4" />
                                         <span>Syarat Berkas ({selectedTrack.documents.length})</span>
-                                        {activeTab === 'documents' && (
+                                        {effectiveTab === 'documents' && (
                                             <span className="absolute right-0 bottom-0 left-0 h-[4px] bg-[#01a9ac]" />
                                         )}
                                     </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setActiveTab('scoring')}
-                                        className={`relative inline-flex cursor-pointer items-center gap-2 px-5 py-3 text-[13px] font-semibold ${
-                                            activeTab === 'scoring' ? 'text-[#01a9ac]' : 'text-[var(--text-muted)]'
-                                        }`}
-                                    >
-                                        <Award className="h-4 w-4" />
-                                        <span>Komponen Nilai & Bobot ({totalWeight.toFixed(0)}%)</span>
-                                        {activeTab === 'scoring' && (
-                                            <span className="absolute right-0 bottom-0 left-0 h-[4px] bg-[#01a9ac]" />
-                                        )}
-                                    </button>
+                                    {selectionEnabled && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setActiveTab('scoring')}
+                                            className={`relative inline-flex shrink-0 cursor-pointer items-center gap-2 px-4 py-3 text-[13px] font-semibold sm:px-5 ${
+                                                effectiveTab === 'scoring'
+                                                    ? 'text-[#01a9ac]'
+                                                    : 'text-[var(--text-muted)]'
+                                            }`}
+                                        >
+                                            <Award className="h-4 w-4" />
+                                            <span>Komponen Nilai & Bobot ({totalWeight.toFixed(0)}%)</span>
+                                            {effectiveTab === 'scoring' && (
+                                                <span className="absolute right-0 bottom-0 left-0 h-[4px] bg-[#01a9ac]" />
+                                            )}
+                                        </button>
+                                    )}
                                 </div>
 
                                 <button
                                     type="button"
-                                    onClick={activeTab === 'documents' ? openCreateDoc : openCreateScore}
+                                    onClick={effectiveTab === 'documents' ? openCreateDoc : openCreateScore}
                                     className="mb-2 inline-flex cursor-pointer items-center gap-1.5 rounded-[2px] bg-[#01a9ac] px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-[#018e91]"
                                 >
                                     <Plus className="h-3.5 w-3.5" />
-                                    <span>{activeTab === 'documents' ? 'Tambah Berkas' : 'Tambah Komponen Nilai'}</span>
+                                    <span>
+                                        {effectiveTab === 'documents' ? 'Tambah Berkas' : 'Tambah Komponen Nilai'}
+                                    </span>
                                 </button>
                             </div>
 
-                            {activeTab === 'documents' ? (
+                            {effectiveTab === 'documents' ? (
                                 <div className="overflow-x-auto">
                                     <table className="w-full border-collapse text-left text-[13px]">
                                         <thead>
@@ -459,54 +514,66 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-[var(--border-default)]">
-                                            {selectedTrack.documents.map((doc) => (
-                                                <tr key={doc.id}>
-                                                    <td className="py-3 pr-3">
-                                                        <div className="font-semibold text-[var(--text-heading)]">
-                                                            {doc.label}{' '}
-                                                            <code className="text-[11px] text-[var(--text-muted)]">
-                                                                ({doc.code})
-                                                            </code>
-                                                        </div>
-                                                        {doc.description && (
-                                                            <div className="text-[12px] text-[var(--text-muted)]">
-                                                                {doc.description}
-                                                            </div>
-                                                        )}
-                                                    </td>
-                                                    <td className="px-3 py-3">
-                                                        <span
-                                                            className={`inline-block rounded-[4px] px-2 py-0.5 text-[11px] font-semibold text-white ${
-                                                                doc.is_required ? 'bg-[#fe5d70]' : 'bg-[#919aa3]'
-                                                            }`}
-                                                        >
-                                                            {doc.is_required ? 'Wajib' : 'Opsional'}
-                                                        </span>
-                                                    </td>
-                                                    <td className="px-3 py-3 text-[12px] text-[var(--text-muted)]">
-                                                        <code>{doc.allowed_mimes}</code> · maks{' '}
-                                                        {(doc.max_size_kb / 1024).toFixed(1)} MB
-                                                    </td>
-                                                    <td className="py-3 pl-3 text-right">
-                                                        <div className="inline-flex items-center gap-1.5">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => openEditDoc(doc)}
-                                                                className="cursor-pointer rounded-[2px] border border-[#01a9ac] px-2 py-1 text-[11px] font-semibold text-[#01a9ac] hover:bg-[#01a9ac] hover:text-white"
-                                                            >
-                                                                Edit
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => deleteDoc(doc)}
-                                                                className="cursor-pointer rounded-[2px] border border-[#fe5d70] p-1 text-[#fe5d70] hover:bg-[#fe5d70] hover:text-white"
-                                                            >
-                                                                <Trash2 className="h-3.5 w-3.5" />
-                                                            </button>
-                                                        </div>
+                                            {selectedTrack.documents.length === 0 ? (
+                                                <tr>
+                                                    <td
+                                                        colSpan={4}
+                                                        className="py-6 text-center text-[13px] text-[var(--text-muted)]"
+                                                    >
+                                                        Belum ada syarat berkas untuk jalur ini. Klik{' '}
+                                                        <strong>+ Tambah Berkas</strong> bila diperlukan.
                                                     </td>
                                                 </tr>
-                                            ))}
+                                            ) : (
+                                                selectedTrack.documents.map((doc) => (
+                                                    <tr key={doc.id}>
+                                                        <td className="py-3 pr-3">
+                                                            <div className="font-semibold text-[var(--text-heading)]">
+                                                                {doc.label}{' '}
+                                                                <code className="text-[11px] text-[var(--text-muted)]">
+                                                                    ({doc.code})
+                                                                </code>
+                                                            </div>
+                                                            {doc.description && (
+                                                                <div className="text-[12px] text-[var(--text-muted)]">
+                                                                    {doc.description}
+                                                                </div>
+                                                            )}
+                                                        </td>
+                                                        <td className="px-3 py-3">
+                                                            <span
+                                                                className={`inline-block rounded-[4px] px-2 py-0.5 text-[11px] font-semibold text-white ${
+                                                                    doc.is_required ? 'bg-[#fe5d70]' : 'bg-[#919aa3]'
+                                                                }`}
+                                                            >
+                                                                {doc.is_required ? 'Wajib' : 'Opsional'}
+                                                            </span>
+                                                        </td>
+                                                        <td className="px-3 py-3 text-[12px] text-[var(--text-muted)]">
+                                                            <code>{doc.allowed_mimes}</code> · maks{' '}
+                                                            {(doc.max_size_kb / 1024).toFixed(1)} MB
+                                                        </td>
+                                                        <td className="py-3 pl-3 text-right">
+                                                            <div className="inline-flex items-center gap-1.5">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => openEditDoc(doc)}
+                                                                    className="cursor-pointer rounded-[2px] border border-[#01a9ac] px-2 py-1 text-[11px] font-semibold text-[#01a9ac] hover:bg-[#01a9ac] hover:text-white"
+                                                                >
+                                                                    Edit
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => deleteDoc(doc)}
+                                                                    className="cursor-pointer rounded-[2px] border border-[#fe5d70] p-1 text-[#fe5d70] hover:bg-[#fe5d70] hover:text-white"
+                                                                >
+                                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                                </button>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                ))
+                                            )}
                                         </tbody>
                                     </table>
                                 </div>
@@ -643,19 +710,21 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
                             className="w-full rounded-[2px] border border-[var(--border-input)] bg-[var(--surface-input)] px-3 py-2 text-[13px] outline-none focus:border-[#01a9ac]"
                         />
                     </div>
-                    <div className="grid grid-cols-2 gap-4">
-                        <div>
-                            <label className="mb-1 block text-[13px] font-semibold">Maks Pilihan Jurusan</label>
-                            <CustomSelect
-                                value={String(trackForm.data.max_major_choices)}
-                                onChange={(val) => trackForm.setData('max_major_choices', Number(val))}
-                                options={[
-                                    { value: '1', label: '1 Jurusan' },
-                                    { value: '2', label: '2 Jurusan (Pilihan 1 & 2)' },
-                                    { value: '3', label: '3 Jurusan' },
-                                ]}
-                            />
-                        </div>
+                    <div className={`grid grid-cols-1 gap-4 ${majorSelectionEnabled ? 'sm:grid-cols-2' : ''}`}>
+                        {majorSelectionEnabled && (
+                            <div>
+                                <label className="mb-1 block text-[13px] font-semibold">Maks Pilihan Jurusan</label>
+                                <CustomSelect
+                                    value={String(trackForm.data.max_major_choices)}
+                                    onChange={(val) => trackForm.setData('max_major_choices', Number(val))}
+                                    options={[
+                                        { value: '1', label: '1 Jurusan' },
+                                        { value: '2', label: '2 Jurusan (Pilihan 1 & 2)' },
+                                        { value: '3', label: '3 Jurusan' },
+                                    ]}
+                                />
+                            </div>
+                        )}
                         <div>
                             <label className="mb-1 block text-[13px] font-semibold">Urutan Tampil</label>
                             <input
@@ -663,30 +732,34 @@ export default function TracksIndex({ academicYears, selectedYearId, tracks }: T
                                 min={0}
                                 value={trackForm.data.sort_order}
                                 onChange={(e) => trackForm.setData('sort_order', Number(e.target.value))}
-                                className="w-full rounded-[2px] border border-[var(--border-input)] bg-[var(--surface-input)] px-3 py-2 text-[13px]"
+                                className="w-full rounded-[2px] border border-[var(--border-input)] bg-[var(--surface-input)] px-3 py-2 text-[13px] outline-none focus:border-[#01a9ac]"
                             />
                         </div>
                     </div>
                     <div className="space-y-2.5">
-                        <ToggleRow
-                            checked={trackForm.data.allow_second_choice_spillover}
-                            onChange={(val) => trackForm.setData('allow_second_choice_spillover', val)}
-                            label={
-                                <span className="text-[13px]">
-                                    Izinkan limpahan ke Pilihan Jurusan 2 jika Pilihan 1 penuh
-                                </span>
-                            }
-                        />
-                        <ToggleRow
-                            checked={trackForm.data.is_free_override}
-                            onChange={(val) => trackForm.setData('is_free_override', val)}
-                            variant="success"
-                            label={
-                                <span className="text-[13px]">
-                                    Bebas biaya pendaftaran (Gratis Rp 0) meski gelombang berbayar
-                                </span>
-                            }
-                        />
+                        {showSpilloverToggle && (
+                            <ToggleRow
+                                checked={trackForm.data.allow_second_choice_spillover}
+                                onChange={(val) => trackForm.setData('allow_second_choice_spillover', val)}
+                                label={
+                                    <span className="text-[13px]">
+                                        Izinkan limpahan ke Pilihan Jurusan 2 jika Pilihan 1 penuh
+                                    </span>
+                                }
+                            />
+                        )}
+                        {paymentEnabled && (
+                            <ToggleRow
+                                checked={trackForm.data.is_free_override}
+                                onChange={(val) => trackForm.setData('is_free_override', val)}
+                                variant="success"
+                                label={
+                                    <span className="text-[13px]">
+                                        Bebas biaya pendaftaran (Gratis Rp 0) meski gelombang berbayar
+                                    </span>
+                                }
+                            />
+                        )}
                         <ToggleRow
                             checked={trackForm.data.is_active}
                             onChange={(val) => trackForm.setData('is_active', val)}

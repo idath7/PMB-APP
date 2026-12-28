@@ -2,6 +2,14 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.30.2] - 2026-12-29
+
+### Diubah
+- **Halaman & Modal Jalur Pendaftaran Adaptif Terhadap Modul Aktif (`Admin/Tracks` & Portal Publik):**
+  - Opsi **"Bebas biaya pendaftaran (Gratis Rp 0) meski gelombang berbayar"** dan lencana **Bebas Biaya** pada halaman Jalur otomatis disembunyikan ketika **Modul Pembayaran** nonaktif (mode Gratis Rp 0).
+  - Tab **Komponen Nilai & Bobot**, judul/deskripsi bobot seleksi, serta opsi **limpahan Pilihan Jurusan 2** otomatis disembunyikan ketika **Modul Seleksi & Perangkingan** nonaktif; opsi **Maks Pilihan Jurusan** otomatis mengikuti saklar **Pilihan Jurusan / Peminatan**.
+  - Menambahkan tampilan kosong yang jelas pada daftar Jalur dan tabel Syarat Berkas saat belum ada data, serta menyelaraskan bagian Panduan Jalur pada Portal Publik agar tidak menampilkan kartu bobot seleksi kosong saat modul seleksi nonaktif.
+
 ## [1.30.1] - 2026-12-29
 
 ### Diubah

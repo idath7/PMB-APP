@@ -237,7 +237,9 @@ export default function Welcome({
     // Privacy rule: only applicants get a portal button; admin panel is strictly private.
     const isApplicant = auth.user?.user_type === 'applicant';
     const isAnnouncementEnabled = announcementEnabled ?? portalChrome.announcement_feature_enabled ?? true;
+    const selectionEnabled = school.admission_config?.selection_module_enabled ?? false;
     const reregistrationEnabled = school.admission_config?.reregistration_module_enabled ?? true;
+    const majorSelectionEnabled = school.admission_config?.major_selection_enabled ?? true;
 
     const showQuotaCapacity = portalContent.show_quota_capacity;
     const isColorfulStats = portalContent.stats_card_style !== 'solid';
@@ -975,142 +977,171 @@ export default function Welcome({
                     </section>
                 )}
 
-                {/* Panduan Jalur, Syarat Berkas & Bobot Seleksi */}
-                {portalContent.show_tracks_section && selectedTrack && (
-                    <section id="jalur" className="scroll-mt-28 space-y-6">
-                        <div>
-                            <span className="inline-flex items-center gap-1.5 text-[12px] font-bold tracking-wider text-[#01a9ac] uppercase">
-                                <FileCheck2 className="h-3.5 w-3.5" />
-                                <span>Persyaratan & Penilaian</span>
-                            </span>
-                            <h2 className="portal-heading-lg mt-1 mb-0 font-extrabold tracking-tight text-[var(--text-heading)]">
-                                Panduan Jalur, Syarat Berkas & Bobot Seleksi
-                            </h2>
-                        </div>
-
-                        <div
-                            className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5 sm:p-7"
-                            style={{ boxShadow: 'var(--shadow-card)' }}
-                        >
-                            <div className="mb-6 flex gap-2 overflow-x-auto pb-1">
-                                {tracks.map((track) => {
-                                    const active = track.id === selectedTrack.id;
-                                    return (
-                                        <button
-                                            key={track.id}
-                                            type="button"
-                                            onClick={() => setActiveTrackId(track.id)}
-                                            className={`shrink-0 cursor-pointer rounded-xl px-4 py-2.5 text-[13px] font-bold transition-all ${
-                                                active
-                                                    ? 'bg-gradient-to-r from-[#01a9ac] to-[#0ac282] text-white shadow-sm'
-                                                    : 'border border-[var(--border-default)] bg-[var(--surface-canvas)] text-[var(--text-muted)] hover:border-[#01a9ac]/60 hover:text-[var(--text-heading)]'
-                                            }`}
-                                        >
-                                            {track.name}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-
-                            {selectedTrack.description && (
-                                <div className="mb-6 rounded-xl border border-[#01a9ac]/25 bg-[#01a9ac]/6 px-4 py-3 text-[13.5px] text-[var(--text-primary)]">
-                                    {selectedTrack.description}{' '}
-                                    <span className="font-bold text-[#01a9ac]">
-                                        (Maksimal {selectedTrack.max_major_choices} pilihan jurusan)
-                                    </span>
-                                </div>
-                            )}
-
-                            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                                <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-5">
-                                    <div className="mb-4 flex items-center gap-2.5">
-                                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#01a9ac]/15 text-[#01a9ac]">
-                                            <FileCheck2 className="h-4 w-4" />
+                {/* Panduan Jalur & Syarat Berkas (Bobot Seleksi opsional sesuai modul) */}
+                {portalContent.show_tracks_section &&
+                    selectedTrack &&
+                    (() => {
+                        const showTrackScoring = selectionEnabled && selectedTrack.scoring_components.length > 0;
+                        return (
+                            <section id="jalur" className="scroll-mt-28 space-y-6">
+                                <div>
+                                    <span className="inline-flex items-center gap-1.5 text-[12px] font-bold tracking-wider text-[#01a9ac] uppercase">
+                                        <FileCheck2 className="h-3.5 w-3.5" />
+                                        <span>
+                                            {selectionEnabled ? 'Persyaratan & Penilaian' : 'Persyaratan Pendaftaran'}
                                         </span>
-                                        <div>
-                                            <h3 className="m-0 text-[15px] font-bold text-[var(--text-heading)]">
-                                                Persyaratan Berkas Unggahan
-                                            </h3>
-                                            <p className="m-0 text-[11.5px] text-[var(--text-muted)]">
-                                                Siapkan berkas dalam format digital yang jelas terbaca
-                                            </p>
-                                        </div>
-                                    </div>
-                                    <ul className="m-0 list-none space-y-2.5 p-0 text-[13px]">
-                                        {selectedTrack.documents.map((doc) => (
-                                            <li
-                                                key={doc.id}
-                                                className="flex items-start justify-between gap-3 rounded-xl border border-[var(--border-default)]/70 bg-[var(--surface-card)] p-3.5"
-                                            >
-                                                <div className="min-w-0">
-                                                    <div className="font-bold text-[var(--text-heading)]">
-                                                        {doc.label}
-                                                    </div>
-                                                    <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
-                                                        Format: {doc.allowed_mimes} · Maks{' '}
-                                                        {(doc.max_size_kb / 1024).toFixed(1)} MB
-                                                    </div>
-                                                </div>
-                                                <span
-                                                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold text-white ${
-                                                        doc.is_required ? 'bg-[#fe5d70]' : 'bg-[#64748b]'
+                                    </span>
+                                    <h2 className="portal-heading-lg mt-1 mb-0 font-extrabold tracking-tight text-[var(--text-heading)]">
+                                        {selectionEnabled
+                                            ? 'Panduan Jalur, Syarat Berkas & Bobot Seleksi'
+                                            : 'Panduan Jalur & Syarat Berkas'}
+                                    </h2>
+                                </div>
+
+                                <div
+                                    className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5 sm:p-7"
+                                    style={{ boxShadow: 'var(--shadow-card)' }}
+                                >
+                                    <div className="mb-6 flex gap-2 overflow-x-auto pb-1">
+                                        {tracks.map((track) => {
+                                            const active = track.id === selectedTrack.id;
+                                            return (
+                                                <button
+                                                    key={track.id}
+                                                    type="button"
+                                                    onClick={() => setActiveTrackId(track.id)}
+                                                    className={`shrink-0 cursor-pointer rounded-xl px-4 py-2.5 text-[13px] font-bold transition-all ${
+                                                        active
+                                                            ? 'bg-gradient-to-r from-[#01a9ac] to-[#0ac282] text-white shadow-sm'
+                                                            : 'border border-[var(--border-default)] bg-[var(--surface-canvas)] text-[var(--text-muted)] hover:border-[#01a9ac]/60 hover:text-[var(--text-heading)]'
                                                     }`}
                                                 >
-                                                    {doc.is_required ? 'Wajib' : 'Opsional'}
-                                                </span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </div>
-
-                                <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-5">
-                                    <div className="mb-4 flex items-center gap-2.5">
-                                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#fe9365]/18 text-[#e66f3d]">
-                                            <Award className="h-4 w-4" />
-                                        </span>
-                                        <div>
-                                            <h3 className="m-0 text-[15px] font-bold text-[var(--text-heading)]">
-                                                Komponen Penilaian & Bobot Seleksi
-                                            </h3>
-                                            <p className="m-0 text-[11.5px] text-[var(--text-muted)]">
-                                                Perhitungan pemeringkatan dilakukan objektif sesuai bobot berikut
-                                            </p>
-                                        </div>
-                                    </div>
-                                    <ul className="m-0 list-none space-y-3 p-0 text-[13px]">
-                                        {selectedTrack.scoring_components.map((comp) => {
-                                            const pct = Math.min(100, Math.max(0, Number(comp.weight_percent) || 0));
-                                            return (
-                                                <li
-                                                    key={comp.id}
-                                                    className="rounded-xl border border-[var(--border-default)]/70 bg-[var(--surface-card)] p-3.5"
-                                                >
-                                                    <div className="flex items-center justify-between gap-2">
-                                                        <div className="font-bold text-[var(--text-heading)]">
-                                                            {comp.label}
-                                                        </div>
-                                                        <span className="rounded-full bg-[#01a9ac]/15 px-2.5 py-0.5 text-[12px] font-extrabold text-[#01a9ac]">
-                                                            {comp.weight_percent}%
-                                                        </span>
-                                                    </div>
-                                                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--surface-canvas)]">
-                                                        <div
-                                                            className="h-full rounded-full bg-gradient-to-r from-[#01a9ac] to-[#0ac282]"
-                                                            style={{ width: `${Math.max(6, pct)}%` }}
-                                                        />
-                                                    </div>
-                                                    <div className="mt-1.5 text-[11px] text-[var(--text-muted)]">
-                                                        Prioritas penentu peringkat #{comp.tie_breaker_priority}
-                                                    </div>
-                                                </li>
+                                                    {track.name}
+                                                </button>
                                             );
                                         })}
-                                    </ul>
+                                    </div>
+
+                                    {selectedTrack.description && (
+                                        <div className="mb-6 rounded-xl border border-[#01a9ac]/25 bg-[#01a9ac]/6 px-4 py-3 text-[13.5px] text-[var(--text-primary)]">
+                                            {selectedTrack.description}
+                                            {majorSelectionEnabled && (
+                                                <>
+                                                    {' '}
+                                                    <span className="font-bold text-[#01a9ac]">
+                                                        (Maksimal {selectedTrack.max_major_choices} pilihan jurusan)
+                                                    </span>
+                                                </>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    <div
+                                        className={`grid grid-cols-1 gap-6 ${showTrackScoring ? 'lg:grid-cols-2' : ''}`}
+                                    >
+                                        <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-5">
+                                            <div className="mb-4 flex items-center gap-2.5">
+                                                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#01a9ac]/15 text-[#01a9ac]">
+                                                    <FileCheck2 className="h-4 w-4" />
+                                                </span>
+                                                <div>
+                                                    <h3 className="m-0 text-[15px] font-bold text-[var(--text-heading)]">
+                                                        Persyaratan Berkas Unggahan
+                                                    </h3>
+                                                    <p className="m-0 text-[11.5px] text-[var(--text-muted)]">
+                                                        Siapkan berkas dalam format digital yang jelas terbaca
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            {selectedTrack.documents.length === 0 ? (
+                                                <p className="m-0 rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--surface-card)] px-4 py-4 text-[13px] text-[var(--text-muted)]">
+                                                    Belum ada berkas khusus yang diwajibkan pada jalur ini.
+                                                </p>
+                                            ) : (
+                                                <ul className="m-0 list-none space-y-2.5 p-0 text-[13px]">
+                                                    {selectedTrack.documents.map((doc) => (
+                                                        <li
+                                                            key={doc.id}
+                                                            className="flex items-start justify-between gap-3 rounded-xl border border-[var(--border-default)]/70 bg-[var(--surface-card)] p-3.5"
+                                                        >
+                                                            <div className="min-w-0">
+                                                                <div className="font-bold text-[var(--text-heading)]">
+                                                                    {doc.label}
+                                                                </div>
+                                                                <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                                                                    Format: {doc.allowed_mimes} · Maks{' '}
+                                                                    {(doc.max_size_kb / 1024).toFixed(1)} MB
+                                                                </div>
+                                                            </div>
+                                                            <span
+                                                                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold text-white ${
+                                                                    doc.is_required ? 'bg-[#fe5d70]' : 'bg-[#64748b]'
+                                                                }`}
+                                                            >
+                                                                {doc.is_required ? 'Wajib' : 'Opsional'}
+                                                            </span>
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            )}
+                                        </div>
+
+                                        {showTrackScoring && (
+                                            <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-5">
+                                                <div className="mb-4 flex items-center gap-2.5">
+                                                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#fe9365]/18 text-[#e66f3d]">
+                                                        <Award className="h-4 w-4" />
+                                                    </span>
+                                                    <div>
+                                                        <h3 className="m-0 text-[15px] font-bold text-[var(--text-heading)]">
+                                                            Komponen Penilaian & Bobot Seleksi
+                                                        </h3>
+                                                        <p className="m-0 text-[11.5px] text-[var(--text-muted)]">
+                                                            Perhitungan pemeringkatan dilakukan objektif sesuai bobot
+                                                            berikut
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                <ul className="m-0 list-none space-y-3 p-0 text-[13px]">
+                                                    {selectedTrack.scoring_components.map((comp) => {
+                                                        const pct = Math.min(
+                                                            100,
+                                                            Math.max(0, Number(comp.weight_percent) || 0),
+                                                        );
+                                                        return (
+                                                            <li
+                                                                key={comp.id}
+                                                                className="rounded-xl border border-[var(--border-default)]/70 bg-[var(--surface-card)] p-3.5"
+                                                            >
+                                                                <div className="flex items-center justify-between gap-2">
+                                                                    <div className="font-bold text-[var(--text-heading)]">
+                                                                        {comp.label}
+                                                                    </div>
+                                                                    <span className="rounded-full bg-[#01a9ac]/15 px-2.5 py-0.5 text-[12px] font-extrabold text-[#01a9ac]">
+                                                                        {comp.weight_percent}%
+                                                                    </span>
+                                                                </div>
+                                                                <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--surface-canvas)]">
+                                                                    <div
+                                                                        className="h-full rounded-full bg-gradient-to-r from-[#01a9ac] to-[#0ac282]"
+                                                                        style={{ width: `${Math.max(6, pct)}%` }}
+                                                                    />
+                                                                </div>
+                                                                <div className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+                                                                    Prioritas penentu peringkat #
+                                                                    {comp.tie_breaker_priority}
+                                                                </div>
+                                                            </li>
+                                                        );
+                                                    })}
+                                                </ul>
+                                            </div>
+                                        )}
+                                    </div>
                                 </div>
-                            </div>
-                        </div>
-                    </section>
-                )}
+                            </section>
+                        );
+                    })()}
 
                 {/* Split FAQ & Service Desk Card */}
                 {portalContent.show_faq_section && faqItems.length > 0 && (
