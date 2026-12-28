@@ -6,6 +6,13 @@ when:
               - 'docs/**'
     - event: [tag, manual]
 
+clone:
+    - name: clone
+      image: woodpeckerci/plugin-git
+      settings:
+          depth: 0
+          partial: false
+
 services:
     - name: postgres
       image: postgres:19-alpine
@@ -24,9 +31,9 @@ steps:
           DATABASE_URL: postgres://postgres:password@postgres:5432/laravel
       commands:
           - set -eu
-          - export CARGO_TARGET_DIR="/woodpecker-cache/target/${CI_REPO_NAME:-spmb}"
-          - export CARGO_BUILD_BUILD_DIR="$CARGO_TARGET_DIR"
-          - mkdir -p "$CARGO_HOME" "$CARGO_TARGET_DIR"
+          - export CARGO_TARGET_DIR="/woodpecker-cache/target/$${CI_REPO_NAME:-spmb}"
+          - export CARGO_BUILD_BUILD_DIR="$${CARGO_TARGET_DIR}"
+          - mkdir -p "$${CARGO_HOME}" "$${CARGO_TARGET_DIR}"
           - apt-get update -qq
           - apt-get install -y -qq --no-install-recommends pkg-config libssl-dev ca-certificates >/dev/null
           - rustup component add rustfmt clippy
@@ -47,7 +54,7 @@ steps:
           NPM_CONFIG_CACHE: /woodpecker-cache/npm
       commands:
           - set -eu
-          - mkdir -p "$NPM_CONFIG_CACHE"
+          - mkdir -p "$${NPM_CONFIG_CACHE}"
           - npm ci
           - npm run types:check
           - npm run check
@@ -74,105 +81,96 @@ steps:
           - apk add --no-cache git curl jq >/dev/null
           - git config --global --add safe.directory "$(pwd)"
           - |
-              if [ -z "${GHCR_USERNAME:-}" ] || [ -z "${GHCR_TOKEN:-}" ]; then
+              if [ -z "$${GHCR_USERNAME:-}" ] || [ -z "$${GHCR_TOKEN:-}" ]; then
                 echo "ERROR: Secret 'ghcr_username' dan 'ghcr_token' (PAT write:packages) wajib diisi di Woodpecker UI -> Settings -> Secrets." >&2
                 exit 1
               fi
           - |
-              repo_lower="$(printf '%s' "${CI_REPO}" | tr '[:upper:]' '[:lower:]')"
-              image="ghcr.io/${repo_lower}"
+              repo_lower="$(printf '%s' "$${CI_REPO}" | tr '[:upper:]' '[:lower:]')"
+              image="ghcr.io/$${repo_lower}"
               version="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)"
-              short_sha="$(printf '%s' "${CI_COMMIT_SHA}" | cut -c1-7)"
-
-              if [ -f .git/shallow ]; then
-                git fetch --unshallow >/dev/null 2>&1 || true
-              fi
+              short_sha="$(printf '%s' "$${CI_COMMIT_SHA}" | cut -c1-7)"
 
               docker_needed=false
-              if [ "${CI_PIPELINE_EVENT}" = "tag" ] || [ "${CI_PIPELINE_EVENT}" = "manual" ]; then
+              if [ "$${CI_PIPELINE_EVENT}" = "tag" ] || [ "$${CI_PIPELINE_EVENT}" = "manual" ]; then
                 docker_needed=true
               else
                 last_sha=""
-                token="$(curl -fsSL -u "${GHCR_USERNAME}:${GHCR_TOKEN}" \
-                  "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo_lower}:pull" 2>/dev/null \
+                token="$(curl -fsSL -u "$${GHCR_USERNAME}:$${GHCR_TOKEN}" \
+                  "https://ghcr.io/token?service=ghcr.io&scope=repository:$${repo_lower}:pull" 2>/dev/null \
                   | jq -r '.token // empty' || true)"
-                if [ -n "$token" ]; then
-                  manifest="$(curl -fsSL -H "Authorization: Bearer ${token}" \
+                if [ -n "$${token}" ]; then
+                  manifest="$(curl -fsSL -H "Authorization: Bearer $${token}" \
                     -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
-                    "https://ghcr.io/v2/${repo_lower}/manifests/latest" 2>/dev/null || true)"
-                  config_digest="$(printf '%s' "$manifest" | jq -r '.config.digest // empty' 2>/dev/null || true)"
-                  if [ -z "$config_digest" ] && [ -n "$manifest" ]; then
-                    child_digest="$(printf '%s' "$manifest" | jq -r '(.manifests[] | select(.platform.architecture=="amd64" and .platform.os=="linux") | .digest) // .manifests[0].digest // empty' 2>/dev/null | head -n 1 || true)"
-                    if [ -n "$child_digest" ]; then
-                      manifest="$(curl -fsSL -H "Authorization: Bearer ${token}" \
+                    "https://ghcr.io/v2/$${repo_lower}/manifests/latest" 2>/dev/null || true)"
+                  config_digest="$(printf '%s' "$${manifest}" | jq -r '.config.digest // empty' 2>/dev/null || true)"
+                  if [ -z "$${config_digest}" ] && [ -n "$${manifest}" ]; then
+                    child_digest="$(printf '%s' "$${manifest}" | jq -r '(.manifests[] | select(.platform.architecture=="amd64" and .platform.os=="linux") | .digest) // .manifests[0].digest // empty' 2>/dev/null | head -n 1 || true)"
+                    if [ -n "$${child_digest}" ]; then
+                      manifest="$(curl -fsSL -H "Authorization: Bearer $${token}" \
                         -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
-                        "https://ghcr.io/v2/${repo_lower}/manifests/${child_digest}" 2>/dev/null || true)"
-                      config_digest="$(printf '%s' "$manifest" | jq -r '.config.digest // empty' 2>/dev/null || true)"
+                        "https://ghcr.io/v2/$${repo_lower}/manifests/$${child_digest}" 2>/dev/null || true)"
+                      config_digest="$(printf '%s' "$${manifest}" | jq -r '.config.digest // empty' 2>/dev/null || true)"
                     fi
                   fi
-                  if [ -n "$config_digest" ]; then
-                    last_sha="$(curl -fsSL -H "Authorization: Bearer ${token}" \
-                      "https://ghcr.io/v2/${repo_lower}/blobs/${config_digest}" 2>/dev/null \
+                  if [ -n "$${config_digest}" ]; then
+                    last_sha="$(curl -fsSL -H "Authorization: Bearer $${token}" \
+                      "https://ghcr.io/v2/$${repo_lower}/blobs/$${config_digest}" 2>/dev/null \
                       | jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' 2>/dev/null || true)"
                   fi
                 fi
 
-                if [ -z "$last_sha" ] || ! git cat-file -e "${last_sha}^{commit}" 2>/dev/null; then
-                  echo "Revisi GHCR :latest belum terdeteksi di git ('${last_sha:-kosong}') -> wajib build & publish."
+                if [ -z "$${last_sha}" ] || ! git cat-file -e "$${last_sha}^{commit}" 2>/dev/null; then
+                  echo "Revisi GHCR :latest belum terdeteksi di git ('$${last_sha:-kosong}') -> wajib build & publish."
                   docker_needed=true
                 else
-                  echo "Membandingkan GHCR :latest ($(printf '%s' "$last_sha" | cut -c1-7)) -> HEAD (${short_sha})..."
-                  changed="$(git diff --name-only "$last_sha" "${CI_COMMIT_SHA}")"
+                  echo "Membandingkan GHCR :latest ($(printf '%s' "$${last_sha}" | cut -c1-7)) -> HEAD ($${short_sha})..."
+                  changed="$(git diff --name-only "$${last_sha}" "$${CI_COMMIT_SHA}")"
                   while IFS= read -r f; do
-                    [ -z "$f" ] && continue
-                    case "$f" in
+                    [ -z "$${f}" ] && continue
+                    case "$${f}" in
                       src/*|resources/*|public/*|database/*|lang/*|Cargo.toml|Cargo.lock|build.rs|CHANGELOG.md|package.json|package-lock.json|.npmrc|vite.config.ts|tsconfig.json|docker/Dockerfile|.dockerignore)
                         docker_needed=true
                         break
                         ;;
                     esac
                   done <<EOF_CHANGED
-              ${changed}
+              $${changed}
               EOF_CHANGED
                 fi
               fi
 
-              if [ "$docker_needed" != "true" ]; then
+              if [ "$${docker_needed}" != "true" ]; then
                 echo "Tidak ada perubahan file aplikasi/Docker sejak image live GHCR :latest — melewati build Docker."
                 exit 0
               fi
 
-              printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USERNAME}" --password-stdin
+              printf '%s' "$${GHCR_TOKEN}" | docker login ghcr.io -u "$${GHCR_USERNAME}" --password-stdin
               trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
-
-              set -- -t "${image}:latest" -t "${image}:sha-${short_sha}"
-              if [ -n "$version" ]; then
-                set -- "$@" -t "${image}:${version}"
-              fi
-              if [ "${CI_PIPELINE_EVENT}" = "tag" ] && [ -n "${CI_COMMIT_TAG:-}" ]; then
-                clean_tag="${CI_COMMIT_TAG#v}"
-                set -- "$@" -t "${image}:${clean_tag}"
-              fi
 
               DOCKER_BUILDKIT=1 docker build \
                 --platform linux/amd64 \
                 --file docker/Dockerfile \
                 --build-arg SPMB_UID=1000 \
                 --build-arg SPMB_GID=1000 \
-                --label "org.opencontainers.image.source=https://github.com/${CI_REPO}" \
-                --label "org.opencontainers.image.revision=${CI_COMMIT_SHA}" \
-                --label "org.opencontainers.image.version=${version:-latest}" \
-                "$@" .
+                --label "org.opencontainers.image.source=https://github.com/$${CI_REPO}" \
+                --label "org.opencontainers.image.revision=$${CI_COMMIT_SHA}" \
+                --label "org.opencontainers.image.version=$${version:-latest}" \
+                -t "$${image}:latest" \
+                -t "$${image}:sha-$${short_sha}" \
+                .
 
-              docker push "${image}:latest"
-              docker push "${image}:sha-${short_sha}"
-              if [ -n "$version" ]; then
-                docker push "${image}:${version}"
+              docker push "$${image}:latest"
+              docker push "$${image}:sha-$${short_sha}"
+              if [ -n "$${version}" ]; then
+                docker tag "$${image}:latest" "$${image}:$${version}"
+                docker push "$${image}:$${version}"
               fi
-              if [ "${CI_PIPELINE_EVENT}" = "tag" ] && [ -n "${CI_COMMIT_TAG:-}" ]; then
-                clean_tag="${CI_COMMIT_TAG#v}"
-                docker push "${image}:${clean_tag}"
+              if [ "$${CI_PIPELINE_EVENT}" = "tag" ] && [ -n "$${CI_COMMIT_TAG:-}" ]; then
+                clean_tag="$${CI_COMMIT_TAG#v}"
+                docker tag "$${image}:latest" "$${image}:$${clean_tag}"
+                docker push "$${image}:$${clean_tag}"
               fi
 
               docker image prune -f || true
-              echo "Berhasil terbit ke ${image} (v${version:-latest}, sha-${short_sha})."
+              echo "Berhasil terbit ke $${image} (v$${version:-latest}, sha-$${short_sha})."
