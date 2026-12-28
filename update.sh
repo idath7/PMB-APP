@@ -17,6 +17,7 @@
 #   ./update.sh --backup         # Backup database pg_dump ke SPMB_BACKUPS_DIR
 #   ./update.sh --rollback       # Rollback aman ke image sebelumnya
 #   ./update.sh --status         # Cek mode deploy, versi aplikasi, digest/commit & status container
+#   ./update.sh --self-update    # Perbarui file update.sh langsung ke versi terbaru
 #   ./update.sh --mode MODE      # Paksa mode: auto (default) | image | source
 # ==============================================================================
 set -euo pipefail
@@ -198,6 +199,11 @@ confirm_prompt() {
   local ans
   read -r -p "${question} [y/N]: " ans
   [[ "${ans,,}" == "y" || "${ans,,}" == "ya" ]]
+}
+
+is_cancel_input() {
+  local val="${1,,}"
+  [[ "$val" == "0" || "$val" == "q" || "$val" == "batal" || "$val" == "cancel" || "$val" == "exit" ]]
 }
 
 ensure_compose_valid() {
@@ -619,7 +625,11 @@ action_pin_tag() {
   fi
 
   if [[ -z "$new_tag" ]]; then
-    read -r -p "Masukkan tag image tujuan (contoh: 1.28.0 atau latest): " new_tag
+    read -r -p "Masukkan tag image tujuan (contoh: 1.29.0 / latest, ketik '0' untuk batal): " new_tag
+  fi
+  if [[ -z "$new_tag" ]] || is_cancel_input "$new_tag"; then
+    info "Pin tag dibatalkan."
+    return 0
   fi
   if [[ ! "$new_tag" =~ ^[A-Za-z0-9._-]+$ ]]; then
     err "Tag image '${new_tag}' tidak valid."
@@ -647,7 +657,11 @@ action_rollback() {
   fi
 
   local target
-  read -r -p "Masukkan tag (mis. 1.26.2) atau digest lengkap tujuan [${suggested:-batal}]: " target
+  read -r -p "Masukkan tag (mis. 1.29.0) atau digest tujuan [Enter=${suggested:-batal}, ketik '0' untuk batal]: " target
+  if [[ -n "$target" ]] && is_cancel_input "$target"; then
+    info "Rollback dibatalkan."
+    return 0
+  fi
   target="${target:-$suggested}"
   if [[ -z "$target" ]]; then
     info "Rollback dibatalkan."
@@ -839,7 +853,8 @@ action_init_setup() {
     fi
   else
     printf '\n%s=== SETUP OTOMATIS PORTAL WEB SPMB ===%s\n' "$C_BOLD" "$C_RESET"
-    printf 'APP_KEY, password PostgreSQL, password Redis, dan folder data dibuat otomatis.\n\n'
+    printf 'APP_KEY, password PostgreSQL, password Redis, dan folder data dibuat otomatis.\n'
+    printf 'Ketik %s0%s atau %sbatal%s kapan saja untuk keluar (atau jalankan %s./update.sh --self-update%s).\n\n' "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$C_RESET" "$C_CYAN" "$C_RESET"
 
     local cur_uid cur_gid spmb_uid spmb_gid
     cur_uid="$(id -u)"
@@ -854,15 +869,19 @@ action_init_setup() {
 
     local app_port=""
     while true; do
-      read -r -p "Port aplikasi kosong di server (1024-65535): " app_port
+      read -r -p "Port aplikasi kosong di server (1024-65535, atau 0 untuk batal): " app_port
+      if is_cancel_input "$app_port"; then
+        info "Setup dibatalkan. Tidak ada file yang dibuat."
+        return 0
+      fi
       if [[ ! "$app_port" =~ ^[0-9]+$ ]] || (( app_port < 1024 || app_port > 65535 )); then
-        warn "Masukkan angka port antara 1024 sampai 65535."
+        warn "Masukkan angka port antara 1024 sampai 65535 (atau 0 untuk batal)."
         continue
       fi
       local port_rc=0
       is_port_in_use "$app_port" || port_rc=$?
       if [[ "$port_rc" -eq 0 ]]; then
-        warn "Port ${app_port} sedang dipakai aplikasi lain di server ini. Pilih port lain."
+        warn "Port ${app_port} sedang dipakai aplikasi lain di server ini. Pilih port lain (atau 0 untuk batal)."
         continue
       fi
       break
@@ -871,24 +890,46 @@ action_init_setup() {
     local default_url="http://localhost"
     local app_url=""
     while true; do
-      read -r -p "URL aplikasi [Enter = otomatis multi-domain (tanpa kunci domain/port)]: " app_url
+      read -r -p "URL aplikasi [Enter = otomatis multi-domain, 0 = batal]: " app_url
+      if [[ -n "$app_url" ]] && is_cancel_input "$app_url"; then
+        info "Setup dibatalkan. Tidak ada file yang dibuat."
+        return 0
+      fi
       app_url="${app_url:-$default_url}"
       app_url="${app_url%/}"
       if [[ "$app_url" =~ ^https?://[^[:space:]]+$ ]]; then
         break
       fi
-      warn "Masukkan URL valid diawali http:// atau https://, atau tekan Enter untuk mode otomatis."
+      warn "Masukkan URL valid diawali http:// atau https://, Enter untuk otomatis, atau 0 untuk batal."
     done
 
     local bind_choice bind_host
     printf '\nMode akses reverse proxy:\n'
-    printf '  [1] 0.0.0.0  — untuk Nginx Proxy Manager (container) atau akses IP/LAN langsung\n'
+    printf '  [1] 0.0.0.0   — untuk Nginx Proxy Manager (container) atau akses IP/LAN langsung\n'
     printf '  [2] 127.0.0.1 — lebih tertutup, khusus Nginx/Caddy yang terpasang di host yang sama\n'
-    read -r -p "Pilihan [1/2, default 1]: " bind_choice
-    if [[ "$bind_choice" == "2" ]]; then
-      bind_host="127.0.0.1"
-    else
-      bind_host="0.0.0.0"
+    printf '  [0] Batal     — keluar tanpa menyimpan perubahan\n'
+    while true; do
+      read -r -p "Pilihan [1/2/0, default 1]: " bind_choice
+      if [[ -z "$bind_choice" || "$bind_choice" == "1" ]]; then
+        bind_host="0.0.0.0"
+        break
+      elif [[ "$bind_choice" == "2" ]]; then
+        bind_host="127.0.0.1"
+        break
+      elif is_cancel_input "$bind_choice"; then
+        info "Setup dibatalkan. Tidak ada file yang dibuat."
+        return 0
+      else
+        warn "Pilih 1, 2, atau 0 untuk batal."
+      fi
+    done
+
+    printf '\nRingkasan setup:\n'
+    printf '  Port Host   : %s (%s)\n' "$app_port" "$bind_host"
+    printf '  URL Aplikasi: %s\n' "$app_url"
+    if ! confirm_prompt "Buat .env, siapkan folder data, dan jalankan stack sekarang?"; then
+      info "Setup dibatalkan. Tidak ada file yang dibuat."
+      return 0
     fi
 
     local app_key pg_pass redis_pass
@@ -959,6 +1000,94 @@ action_init_setup() {
   printf '  %sWAJIB segera ganti sandi superadmin lewat menu Profil!%s\n\n' "$C_YELLOW" "$C_RESET"
 }
 
+action_self_update() {
+  local raw_url="https://raw.githubusercontent.com/idath7/PMB-APP/main/update.sh"
+  local tmp_file="${SCRIPT_DIR}/.update.sh.tmp.$$"
+  local target_file="${SCRIPT_DIR}/update.sh"
+  local fetched=0
+
+  if has_source_repo; then
+    info "Memeriksa pembaruan update.sh dari Git remote..."
+    if git fetch origin >/dev/null 2>&1; then
+      local upstream
+      upstream="$(resolve_git_upstream)"
+      if git show "${upstream}:update.sh" > "$tmp_file" 2>/dev/null; then
+        fetched=1
+      fi
+    fi
+  fi
+
+  if [[ "$fetched" -eq 0 ]]; then
+    if ! command -v curl >/dev/null 2>&1; then
+      rm -f "$tmp_file"
+      err "Perintah 'curl' tidak ditemukan untuk mengunduh update.sh terbaru."
+      return 1
+    fi
+    info "Mengunduh update.sh terbaru dari GitHub..."
+    if curl -fsSL "$raw_url" -o "$tmp_file" 2>/dev/null; then
+      fetched=1
+    elif [[ "$AUTO_YES" != "1" ]]; then
+      warn "Gagal mengunduh langsung (repositori mungkin privat)."
+      if confirm_prompt "Coba pakai GitHub Token (PAT) sementara?"; then
+        local gh_token=""
+        read -rs -p "Tempel PAT (input disembunyikan, Enter untuk batal): " gh_token
+        printf '\n'
+        if [[ -n "$gh_token" ]]; then
+          if curl -fsSL -H "Authorization: Bearer ${gh_token}" "$raw_url" -o "$tmp_file" 2>/dev/null; then
+            fetched=1
+          fi
+        else
+          rm -f "$tmp_file"
+          info "Pembaruan update.sh dibatalkan."
+          return 0
+        fi
+      else
+        rm -f "$tmp_file"
+        info "Pembaruan update.sh dibatalkan."
+        return 0
+      fi
+    fi
+  fi
+
+  if [[ "$fetched" -eq 0 || ! -s "$tmp_file" ]]; then
+    rm -f "$tmp_file"
+    err "Gagal mengambil update.sh terbaru. Periksa koneksi atau salin manual lewat SFTP/SCP."
+    return 1
+  fi
+
+  local first_line=""
+  IFS= read -r first_line < "$tmp_file" || true
+  first_line="${first_line%$'\r'}"
+  if [[ "$first_line" != "#!/usr/bin/env bash" ]]; then
+    rm -f "$tmp_file"
+    err "Isi file yang diunduh tidak valid (bukan skrip update.sh). Dibatalkan demi keamanan."
+    return 1
+  fi
+
+  if command -v bash >/dev/null 2>&1 && ! bash -n "$tmp_file"; then
+    rm -f "$tmp_file"
+    err "Pemeriksaan sintaks update.sh baru gagal. File lama tidak diubah."
+    return 1
+  fi
+
+  if [[ -f "$target_file" ]] && cmp -s "$tmp_file" "$target_file"; then
+    rm -f "$tmp_file"
+    ok "File update.sh sudah versi terbaru."
+    return 0
+  fi
+
+  if ! confirm_prompt "Versi baru update.sh siap. Ganti file sekarang dan muat ulang?"; then
+    rm -f "$tmp_file"
+    info "Pembaruan update.sh dibatalkan."
+    return 0
+  fi
+
+  chmod 755 "$tmp_file"
+  mv "$tmp_file" "$target_file"
+  ok "File update.sh berhasil diperbarui! Memuat ulang..."
+  exec "$target_file"
+}
+
 print_help() {
   cat <<'EOF'
 Portal Web SPMB — Terminal Updater Hybrid (Linux Docker: Zero-Clone / Source Build)
@@ -969,10 +1098,11 @@ Pemakaian:
   ./update.sh --smart         Smart Update (otomatis GHCR pull atau git clone smart build + backup DB + migrate)
   ./update.sh --pull-only     Unduh image terbaru (image) / git fetch & lihat commit baru (source)
   ./update.sh --apply-env     Validasi & terapkan .env (docker compose up -d tanpa pull/build)
-  ./update.sh --pin-tag TAG   Pindah / kunci versi image di .env (mode image, mis. 1.28.0)
+  ./update.sh --pin-tag TAG   Pindah / kunci versi image di .env (mode image, mis. 1.29.0)
   ./update.sh --backup        Backup database pg_dump (.sql.gz) ke SPMB_BACKUPS_DIR
   ./update.sh --rollback      Rollback aman ke image sebelumnya
   ./update.sh --status        Tampilkan mode aktif, versi aplikasi, image/commit & status container
+  ./update.sh --self-update   Perbarui file update.sh langsung ke versi terbaru
 
 Opsi tambahan:
   --mode MODE       Pilih mode: auto (default, deteksi otomatis) | image (GHCR) | source (git clone)
@@ -1006,17 +1136,18 @@ interactive_menu() {
       printf '  [2] Hanya Pull Image Terbaru (tanpa sentuh container)\n'
     fi
     printf '  [3] Terapkan Perubahan .env (config + up -d)\n'
-    printf '  [4] Pindah / Pin Versi Image GHCR (mis. 1.28.0 atau latest)\n'
+    printf '  [4] Pindah / Pin Versi Image GHCR (mis. 1.29.0 atau latest)\n'
     printf '  [5] Backup Database Sekarang (pg_dump -> SPMB_BACKUPS_DIR)\n'
     printf '  [6] Rollback ke Image Sebelumnya (aman, tanpa hapus data DB)\n'
     printf '  [7] Cek Status, Mode, Versi & Container (Diagnostik Stack)\n'
     printf '  [8] Setup Awal Ulang / Cek Folder & Migrasi (--init)\n'
     printf '  [9] Ganti Mode Sesi (auto / image / source)\n'
+    printf '  [10] Perbarui File update.sh (--self-update)\n'
     printf '  [0] Keluar\n'
     printf '%s================================================================%s\n' "$C_CYAN" "$C_RESET"
 
     local choice
-    read -r -p "Pilih menu [0-9]: " choice
+    read -r -p "Pilih menu [0-10]: " choice
     case "$choice" in
       1) action_smart_update || true ;;
       2) action_pull_only || true ;;
@@ -1028,21 +1159,26 @@ interactive_menu() {
       8) action_init_setup || true ;;
       9)
         local m
-        read -r -p "Masukkan mode sesi [auto / image / source]: " m
-        case "$m" in
-          auto|image|source)
-            DEPLOY_MODE_OVERRIDE="$m"
-            ok "Mode sesi diatur ke '${m}'."
-            ;;
-          *) warn "Mode tidak dikenal. Gunakan auto, image, atau source." ;;
-        esac
+        read -r -p "Masukkan mode sesi [auto / image / source, atau 0 untuk batal]: " m
+        if is_cancel_input "$m"; then
+          info "Mode tidak diubah."
+        else
+          case "$m" in
+            auto|image|source)
+              DEPLOY_MODE_OVERRIDE="$m"
+              ok "Mode sesi diatur ke '${m}'."
+              ;;
+            *) warn "Mode tidak dikenal. Gunakan auto, image, source, atau 0 untuk batal." ;;
+          esac
+        fi
         ;;
-      0|q|Q)
+      10) action_self_update || true ;;
+      0|q|Q|batal|Batal)
         info "Keluar dari Terminal Updater."
         exit 0
         ;;
       *)
-        warn "Pilihan tidak dikenal. Masukkan angka 0 hingga 9."
+        warn "Pilihan tidak dikenal. Masukkan angka 0 hingga 10."
         ;;
     esac
   done
@@ -1078,6 +1214,7 @@ main() {
       --backup) action="backup" ;;
       --rollback) action="rollback" ;;
       --status) action="status" ;;
+      --self-update) action="self_update" ;;
       -y|--yes) AUTO_YES=1 ;;
       -h|--help)
         print_help
@@ -1111,6 +1248,7 @@ main() {
     backup) backup_database "spmb-cli" ;;
     rollback) action_rollback ;;
     status) action_status ;;
+    self_update) action_self_update ;;
   esac
 }
 

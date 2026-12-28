@@ -97,7 +97,7 @@ curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/update.sh -o up
 Saat `.env` belum ada, `./update.sh` otomatis menjalankan **Setup Wizard (`--init`)**: meminta `APP_PORT` (dicek otomatis bentrok/tidaknya) dan `APP_URL` (tekan Enter untuk otomatis multi-domain tanpa mengulang port), membuat `APP_KEY`, password PostgreSQL & Redis secara acak, menyiapkan `./data/*`, lalu menjalankan `pull`/`build`, `up -d`, `migrate`, dan `db:seed`.
 
 ### Terminal Updater Interaktif Hybrid
-- **Server Produksi Linux Docker (`./update.sh`):** mendukung `--mode auto|image|source`, `--init`, `--smart`, `--pull-only`, `--apply-env`, `--pin-tag 1.29.0`, `--backup`, `--rollback`, `--status`. Smart Update otomatis membuat backup PostgreSQL `.sql.gz` ke `$SPMB_BACKUPS_DIR` sebelum `migrate --force`.
+- **Server Produksi Linux Docker (`./update.sh`):** mendukung `--mode auto|image|source`, `--init`, `--smart`, `--pull-only`, `--apply-env`, `--pin-tag 1.29.0`, `--backup`, `--rollback`, `--status`, `--self-update` (semua input interaktif mendukung `0` / `batal`). Smart Update otomatis membuat backup PostgreSQL `.sql.gz` ke `$SPMB_BACKUPS_DIR` sebelum `migrate --force`.
 - **Windows Lokal / FlyEnv:** jalankan `.\update-local.ps1` atau double-click `update-local.bat` (mendukung `-Smart`, `-PullOnly`, `-Rebuild`, `-MigrateOnly`, `-Status`).
 
 *(Pada repositori `git clone`, Anda tetap bisa memaksa tarik GHCR lewat `./update.sh --mode image`, atau build manual via `docker compose -f docker-compose.yml -f docker/docker-compose.build.yml up -d --build`.)*

@@ -264,6 +264,7 @@ Jalankan dari folder tempat `docker-compose.yml` dan `update.sh` berada:
 | `./update.sh --backup` | Backup database `.sql.gz` ke `SPMB_BACKUPS_DIR` |
 | `./update.sh --rollback` | Kembalikan ke image sebelumnya dengan aman |
 | `./update.sh --status` | Lihat mode aktif, versi, image/commit, dan status seluruh container |
+| `./update.sh --self-update` | Perbarui file `update.sh` sendiri langsung ke versi terbaru (menu `[10]`) |
 
 ### 9.2 Mengubah Isi `.env`
 **Jangan** memakai `docker compose restart` (tidak membaca ulang `.env`). Gunakan `./update.sh --apply-env` atau `docker compose up -d`.
