@@ -20,230 +20,230 @@
 # ==============================================================================
 
 services:
-  app:
-    image: "${SPMB_IMAGE:-ghcr.io/idath7/pmb-app}:${SPMB_IMAGE_TAG:-latest}"
-    pull_policy: "${SPMB_PULL_POLICY:-missing}"
-    user: "${SPMB_UID:-1000}:${SPMB_GID:-1000}"
-    container_name: "${CONTAINER_PREFIX:-spmb}-app"
-    restart: "${DOCKER_RESTART_POLICY:-unless-stopped}"
-    command:
-      - sh
-      - -c
-      - >-
-        if [ -z "$$REDIS_URL" ]; then
-          if [ -n "$$REDIS_PASSWORD" ]; then
-            REDIS_URL="redis://:$${REDIS_PASSWORD}@redis:6379";
-          else
-            REDIS_URL="redis://redis:6379";
-          fi;
-          export REDIS_URL;
-        elif [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_URL" = "redis://redis:6379" ]; then
-          echo "ERROR: REDIS_PASSWORD diisi di .env tetapi REDIS_URL belum menyertakan password (isi REDIS_URL=redis://:<password>@redis:6379)." >&2;
-          exit 1;
-        fi;
-        exec spmb serve --host "$$SERVER_HOST" --port "$$SERVER_PORT"
-    env_file:
-      - .env
-    environment:
-      APP_KEY: "${APP_KEY:?Atur APP_KEY acak kuat di .env}"
-      SERVER_HOST: "${CONTAINER_HOST:-0.0.0.0}"
-      SERVER_PORT: "${CONTAINER_PORT:-8080}"
-      TRUSTED_PROXIES: "${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1}"
-      DATABASE_URL: "${DATABASE_URL:-postgres://${POSTGRES_USER:-spmb}:${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di .env}@postgres:5432/${POSTGRES_DB:-spmb}}"
-      REDIS_URL: "${REDIS_URL:-}"
-    ports:
-      # APP_PORT wajib ditetapkan sendiri di .env atau CLI (tanpa port default tetap).
-      # Set APP_BIND_HOST=127.0.0.1 bila seluruh trafik lewat reverse proxy host (Nginx/Caddy).
-      - "${APP_BIND_HOST:-0.0.0.0}:${APP_PORT:?Atur APP_PORT di .env atau CLI sesuai port kosong di server}:${CONTAINER_PORT:-8080}"
-    volumes:
-      - "${SPMB_STORAGE_DIR:-./data/storage}:/app/storage"
-      - "${SPMB_BACKUPS_DIR:-./data/backups}:/app/storage/app/private/backups"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    networks:
-      - default
-      - data
+    app:
+        image: '${SPMB_IMAGE:-ghcr.io/idath7/pmb-app}:${SPMB_IMAGE_TAG:-latest}'
+        pull_policy: '${SPMB_PULL_POLICY:-missing}'
+        user: '${SPMB_UID:-1000}:${SPMB_GID:-1000}'
+        container_name: '${CONTAINER_PREFIX:-spmb}-app'
+        restart: '${DOCKER_RESTART_POLICY:-unless-stopped}'
+        command:
+            - sh
+            - -c
+            - >-
+                if [ -z "$$REDIS_URL" ]; then
+                  if [ -n "$$REDIS_PASSWORD" ]; then
+                    REDIS_URL="redis://:$${REDIS_PASSWORD}@redis:6379";
+                  else
+                    REDIS_URL="redis://redis:6379";
+                  fi;
+                  export REDIS_URL;
+                elif [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_URL" = "redis://redis:6379" ]; then
+                  echo "ERROR: REDIS_PASSWORD diisi di .env tetapi REDIS_URL belum menyertakan password (isi REDIS_URL=redis://:<password>@redis:6379)." >&2;
+                  exit 1;
+                fi;
+                exec spmb serve --host "$$SERVER_HOST" --port "$$SERVER_PORT"
+        env_file:
+            - .env
+        environment:
+            APP_KEY: '${APP_KEY:?Atur APP_KEY acak kuat di .env}'
+            SERVER_HOST: '${CONTAINER_HOST:-0.0.0.0}'
+            SERVER_PORT: '${CONTAINER_PORT:-8080}'
+            TRUSTED_PROXIES: '${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1}'
+            DATABASE_URL: '${DATABASE_URL:-postgres://${POSTGRES_USER:-spmb}:${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di .env}@postgres:5432/${POSTGRES_DB:-spmb}}'
+            REDIS_URL: '${REDIS_URL:-}'
+        ports:
+            # APP_PORT wajib ditetapkan sendiri di .env atau CLI (tanpa port default tetap).
+            # Set APP_BIND_HOST=127.0.0.1 bila seluruh trafik lewat reverse proxy host (Nginx/Caddy).
+            - '${APP_BIND_HOST:-0.0.0.0}:${APP_PORT:?Atur APP_PORT di .env atau CLI sesuai port kosong di server}:${CONTAINER_PORT:-8080}'
+        volumes:
+            - '${SPMB_STORAGE_DIR:-./data/storage}:/app/storage'
+            - '${SPMB_BACKUPS_DIR:-./data/backups}:/app/storage/app/private/backups'
+        depends_on:
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        extra_hosts:
+            - 'host.docker.internal:host-gateway'
+        networks:
+            - default
+            - data
 
-  queue:
-    image: "${SPMB_IMAGE:-ghcr.io/idath7/pmb-app}:${SPMB_IMAGE_TAG:-latest}"
-    pull_policy: "${SPMB_PULL_POLICY:-missing}"
-    user: "${SPMB_UID:-1000}:${SPMB_GID:-1000}"
-    container_name: "${CONTAINER_PREFIX:-spmb}-queue"
-    restart: "${DOCKER_RESTART_POLICY:-unless-stopped}"
-    command:
-      - sh
-      - -c
-      - >-
-        if [ -z "$$REDIS_URL" ]; then
-          if [ -n "$$REDIS_PASSWORD" ]; then
-            REDIS_URL="redis://:$${REDIS_PASSWORD}@redis:6379";
-          else
-            REDIS_URL="redis://redis:6379";
-          fi;
-          export REDIS_URL;
-        elif [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_URL" = "redis://redis:6379" ]; then
-          echo "ERROR: REDIS_PASSWORD diisi di .env tetapi REDIS_URL belum menyertakan password (isi REDIS_URL=redis://:<password>@redis:6379)." >&2;
-          exit 1;
-        fi;
-        exec spmb queue:work --concurrency "$$QUEUE_WORK_CONCURRENCY" --sleep "$$QUEUE_WORK_SLEEP"
-    env_file:
-      - .env
-    environment:
-      APP_KEY: "${APP_KEY:?Atur APP_KEY acak kuat di .env}"
-      DATABASE_URL: "${DATABASE_URL:-postgres://${POSTGRES_USER:-spmb}:${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di .env}@postgres:5432/${POSTGRES_DB:-spmb}}"
-      REDIS_URL: "${REDIS_URL:-}"
-      QUEUE_WORK_CONCURRENCY: "${QUEUE_WORK_CONCURRENCY:-1}"
-      QUEUE_WORK_SLEEP: "${QUEUE_WORK_SLEEP:-3}"
-    volumes:
-      - "${SPMB_STORAGE_DIR:-./data/storage}:/app/storage"
-      - "${SPMB_BACKUPS_DIR:-./data/backups}:/app/storage/app/private/backups"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    networks:
-      - default
-      - data
+    queue:
+        image: '${SPMB_IMAGE:-ghcr.io/idath7/pmb-app}:${SPMB_IMAGE_TAG:-latest}'
+        pull_policy: '${SPMB_PULL_POLICY:-missing}'
+        user: '${SPMB_UID:-1000}:${SPMB_GID:-1000}'
+        container_name: '${CONTAINER_PREFIX:-spmb}-queue'
+        restart: '${DOCKER_RESTART_POLICY:-unless-stopped}'
+        command:
+            - sh
+            - -c
+            - >-
+                if [ -z "$$REDIS_URL" ]; then
+                  if [ -n "$$REDIS_PASSWORD" ]; then
+                    REDIS_URL="redis://:$${REDIS_PASSWORD}@redis:6379";
+                  else
+                    REDIS_URL="redis://redis:6379";
+                  fi;
+                  export REDIS_URL;
+                elif [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_URL" = "redis://redis:6379" ]; then
+                  echo "ERROR: REDIS_PASSWORD diisi di .env tetapi REDIS_URL belum menyertakan password (isi REDIS_URL=redis://:<password>@redis:6379)." >&2;
+                  exit 1;
+                fi;
+                exec spmb queue:work --concurrency "$$QUEUE_WORK_CONCURRENCY" --sleep "$$QUEUE_WORK_SLEEP"
+        env_file:
+            - .env
+        environment:
+            APP_KEY: '${APP_KEY:?Atur APP_KEY acak kuat di .env}'
+            DATABASE_URL: '${DATABASE_URL:-postgres://${POSTGRES_USER:-spmb}:${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di .env}@postgres:5432/${POSTGRES_DB:-spmb}}'
+            REDIS_URL: '${REDIS_URL:-}'
+            QUEUE_WORK_CONCURRENCY: '${QUEUE_WORK_CONCURRENCY:-1}'
+            QUEUE_WORK_SLEEP: '${QUEUE_WORK_SLEEP:-3}'
+        volumes:
+            - '${SPMB_STORAGE_DIR:-./data/storage}:/app/storage'
+            - '${SPMB_BACKUPS_DIR:-./data/backups}:/app/storage/app/private/backups'
+        depends_on:
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        extra_hosts:
+            - 'host.docker.internal:host-gateway'
+        networks:
+            - default
+            - data
 
-  scheduler:
-    image: "${SPMB_IMAGE:-ghcr.io/idath7/pmb-app}:${SPMB_IMAGE_TAG:-latest}"
-    pull_policy: "${SPMB_PULL_POLICY:-missing}"
-    user: "${SPMB_UID:-1000}:${SPMB_GID:-1000}"
-    container_name: "${CONTAINER_PREFIX:-spmb}-scheduler"
-    restart: "${DOCKER_RESTART_POLICY:-unless-stopped}"
-    command:
-      - sh
-      - -c
-      - >-
-        if [ -z "$$REDIS_URL" ]; then
-          if [ -n "$$REDIS_PASSWORD" ]; then
-            REDIS_URL="redis://:$${REDIS_PASSWORD}@redis:6379";
-          else
-            REDIS_URL="redis://redis:6379";
-          fi;
-          export REDIS_URL;
-        elif [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_URL" = "redis://redis:6379" ]; then
-          echo "ERROR: REDIS_PASSWORD diisi di .env tetapi REDIS_URL belum menyertakan password (isi REDIS_URL=redis://:<password>@redis:6379)." >&2;
-          exit 1;
-        fi;
-        exec spmb schedule:work
-    env_file:
-      - .env
-    environment:
-      APP_KEY: "${APP_KEY:?Atur APP_KEY acak kuat di .env}"
-      DATABASE_URL: "${DATABASE_URL:-postgres://${POSTGRES_USER:-spmb}:${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di .env}@postgres:5432/${POSTGRES_DB:-spmb}}"
-      REDIS_URL: "${REDIS_URL:-}"
-    volumes:
-      - "${SPMB_STORAGE_DIR:-./data/storage}:/app/storage"
-      - "${SPMB_BACKUPS_DIR:-./data/backups}:/app/storage/app/private/backups"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    networks:
-      - default
-      - data
+    scheduler:
+        image: '${SPMB_IMAGE:-ghcr.io/idath7/pmb-app}:${SPMB_IMAGE_TAG:-latest}'
+        pull_policy: '${SPMB_PULL_POLICY:-missing}'
+        user: '${SPMB_UID:-1000}:${SPMB_GID:-1000}'
+        container_name: '${CONTAINER_PREFIX:-spmb}-scheduler'
+        restart: '${DOCKER_RESTART_POLICY:-unless-stopped}'
+        command:
+            - sh
+            - -c
+            - >-
+                if [ -z "$$REDIS_URL" ]; then
+                  if [ -n "$$REDIS_PASSWORD" ]; then
+                    REDIS_URL="redis://:$${REDIS_PASSWORD}@redis:6379";
+                  else
+                    REDIS_URL="redis://redis:6379";
+                  fi;
+                  export REDIS_URL;
+                elif [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_URL" = "redis://redis:6379" ]; then
+                  echo "ERROR: REDIS_PASSWORD diisi di .env tetapi REDIS_URL belum menyertakan password (isi REDIS_URL=redis://:<password>@redis:6379)." >&2;
+                  exit 1;
+                fi;
+                exec spmb schedule:work
+        env_file:
+            - .env
+        environment:
+            APP_KEY: '${APP_KEY:?Atur APP_KEY acak kuat di .env}'
+            DATABASE_URL: '${DATABASE_URL:-postgres://${POSTGRES_USER:-spmb}:${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di .env}@postgres:5432/${POSTGRES_DB:-spmb}}'
+            REDIS_URL: '${REDIS_URL:-}'
+        volumes:
+            - '${SPMB_STORAGE_DIR:-./data/storage}:/app/storage'
+            - '${SPMB_BACKUPS_DIR:-./data/backups}:/app/storage/app/private/backups'
+        depends_on:
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        extra_hosts:
+            - 'host.docker.internal:host-gateway'
+        networks:
+            - default
+            - data
 
-  postgres:
-    image: postgres:19-alpine
-    container_name: "${CONTAINER_PREFIX:-spmb}-postgres-19"
-    restart: "${DOCKER_RESTART_POLICY:-unless-stopped}"
-    shm_size: "${POSTGRES_SHM_SIZE:-256mb}"
-    environment:
-      # Catatan: POSTGRES_DB/USER/PASSWORD hanya diterapkan saat folder data masih kosong (initdb pertama).
-      POSTGRES_DB: "${POSTGRES_DB:-spmb}"
-      POSTGRES_USER: "${POSTGRES_USER:-spmb}"
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di .env}"
-      TZ: "${POSTGRES_TZ:-Asia/Jakarta}"
-    command:
-      - "postgres"
-      - "-c"
-      - "max_connections=${POSTGRES_MAX_CONNECTIONS:-100}"
-      - "-c"
-      - "shared_buffers=${POSTGRES_SHARED_BUFFERS:-256MB}"
-      - "-c"
-      - "effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-768MB}"
-      - "-c"
-      - "work_mem=${POSTGRES_WORK_MEM:-4MB}"
-      - "-c"
-      - "maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-64MB}"
-      - "-c"
-      - "wal_level=${POSTGRES_WAL_LEVEL:-replica}"
-      - "-c"
-      - "checkpoint_completion_target=${POSTGRES_CHECKPOINT_COMPLETION_TARGET:-0.9}"
-    # Terisolasi penuh di jaringan internal `data` (tanpa mapping ports ke host -> anti konflik port 5432)
-    volumes:
-      # Standar resmi Docker PostgreSQL 18/19+: mount ke /var/lib/postgresql
-      # (PG 19 menyimpan cluster di <SPMB_PG_DATA_DIR>/19/docker -> ramah pg_upgrade --link ke PG 20+)
-      - "${SPMB_PG_DATA_DIR:-./data/postgres}:/var/lib/postgresql"
-      - "${SPMB_BACKUPS_DIR:-./data/backups}:/backups"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-spmb} -d ${POSTGRES_DB:-spmb}"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - data
+    postgres:
+        image: postgres:19-alpine
+        container_name: '${CONTAINER_PREFIX:-spmb}-postgres-19'
+        restart: '${DOCKER_RESTART_POLICY:-unless-stopped}'
+        shm_size: '${POSTGRES_SHM_SIZE:-256mb}'
+        environment:
+            # Catatan: POSTGRES_DB/USER/PASSWORD hanya diterapkan saat folder data masih kosong (initdb pertama).
+            POSTGRES_DB: '${POSTGRES_DB:-spmb}'
+            POSTGRES_USER: '${POSTGRES_USER:-spmb}'
+            POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di .env}'
+            TZ: '${POSTGRES_TZ:-Asia/Jakarta}'
+        command:
+            - 'postgres'
+            - '-c'
+            - 'max_connections=${POSTGRES_MAX_CONNECTIONS:-100}'
+            - '-c'
+            - 'shared_buffers=${POSTGRES_SHARED_BUFFERS:-256MB}'
+            - '-c'
+            - 'effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-768MB}'
+            - '-c'
+            - 'work_mem=${POSTGRES_WORK_MEM:-4MB}'
+            - '-c'
+            - 'maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-64MB}'
+            - '-c'
+            - 'wal_level=${POSTGRES_WAL_LEVEL:-replica}'
+            - '-c'
+            - 'checkpoint_completion_target=${POSTGRES_CHECKPOINT_COMPLETION_TARGET:-0.9}'
+        # Terisolasi penuh di jaringan internal `data` (tanpa mapping ports ke host -> anti konflik port 5432)
+        volumes:
+            # Standar resmi Docker PostgreSQL 18/19+: mount ke /var/lib/postgresql
+            # (PG 19 menyimpan cluster di <SPMB_PG_DATA_DIR>/19/docker -> ramah pg_upgrade --link ke PG 20+)
+            - '${SPMB_PG_DATA_DIR:-./data/postgres}:/var/lib/postgresql'
+            - '${SPMB_BACKUPS_DIR:-./data/backups}:/backups'
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-spmb} -d ${POSTGRES_DB:-spmb}']
+            interval: 10s
+            timeout: 5s
+            retries: 5
+        networks:
+            - data
 
-  # Pub/Sub real-time lintas container (spmb-queue -> spmb-app & multi-replika)
-  # Tidak mengekspos port ke publik; hanya dapat diakses di jaringan internal Docker.
-  redis:
-    image: redis:8-alpine
-    container_name: "${CONTAINER_PREFIX:-spmb}-redis"
-    restart: "${DOCKER_RESTART_POLICY:-unless-stopped}"
-    environment:
-      REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
-      REDISCLI_AUTH: "${REDIS_PASSWORD:-}"
-      REDIS_APPENDONLY: "${REDIS_APPENDONLY:-yes}"
-      REDIS_SAVE: "${REDIS_SAVE-60 1}"
-      REDIS_MAXMEMORY: "${REDIS_MAXMEMORY:-256mb}"
-      REDIS_MAXMEMORY_POLICY: "${REDIS_MAXMEMORY_POLICY:-noeviction}"
-    command:
-      - sh
-      - -c
-      - >-
-        set -f;
-        args_appendonly="$$REDIS_APPENDONLY";
-        args_maxmem="$$REDIS_MAXMEMORY";
-        args_policy="$$REDIS_MAXMEMORY_POLICY";
-        args_save="$$REDIS_SAVE";
-        args_pass="$$REDIS_PASSWORD";
-        set -- --appendonly "$$args_appendonly" --maxmemory "$$args_maxmem" --maxmemory-policy "$$args_policy";
-        if [ -n "$$args_save" ]; then
-          pairs="";
-          for tok in $$args_save; do
-            if [ -z "$$pairs" ]; then pairs="$$tok"; else set -- "$$@" --save "$$pairs" "$$tok"; pairs=""; fi;
-          done;
-          if [ -n "$$pairs" ]; then echo "ERROR: REDIS_SAVE harus berpasangan '<detik> <perubahan>' (contoh: '900 1 300 10')." >&2; exit 1; fi;
-        else
-          set -- "$$@" --save "";
-        fi;
-        if [ -n "$$args_pass" ]; then set -- "$$@" --requirepass "$$args_pass"; fi;
-        exec redis-server "$$@"
-    volumes:
-      - "${SPMB_REDIS_DATA_DIR:-./data/redis}:/data"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - data
+    # Pub/Sub real-time lintas container (spmb-queue -> spmb-app & multi-replika)
+    # Tidak mengekspos port ke publik; hanya dapat diakses di jaringan internal Docker.
+    redis:
+        image: redis:8-alpine
+        container_name: '${CONTAINER_PREFIX:-spmb}-redis'
+        restart: '${DOCKER_RESTART_POLICY:-unless-stopped}'
+        environment:
+            REDIS_PASSWORD: '${REDIS_PASSWORD:-}'
+            REDISCLI_AUTH: '${REDIS_PASSWORD:-}'
+            REDIS_APPENDONLY: '${REDIS_APPENDONLY:-yes}'
+            REDIS_SAVE: '${REDIS_SAVE-60 1}'
+            REDIS_MAXMEMORY: '${REDIS_MAXMEMORY:-256mb}'
+            REDIS_MAXMEMORY_POLICY: '${REDIS_MAXMEMORY_POLICY:-noeviction}'
+        command:
+            - sh
+            - -c
+            - >-
+                set -f;
+                args_appendonly="$$REDIS_APPENDONLY";
+                args_maxmem="$$REDIS_MAXMEMORY";
+                args_policy="$$REDIS_MAXMEMORY_POLICY";
+                args_save="$$REDIS_SAVE";
+                args_pass="$$REDIS_PASSWORD";
+                set -- --appendonly "$$args_appendonly" --maxmemory "$$args_maxmem" --maxmemory-policy "$$args_policy";
+                if [ -n "$$args_save" ]; then
+                  pairs="";
+                  for tok in $$args_save; do
+                    if [ -z "$$pairs" ]; then pairs="$$tok"; else set -- "$$@" --save "$$pairs" "$$tok"; pairs=""; fi;
+                  done;
+                  if [ -n "$$pairs" ]; then echo "ERROR: REDIS_SAVE harus berpasangan '<detik> <perubahan>' (contoh: '900 1 300 10')." >&2; exit 1; fi;
+                else
+                  set -- "$$@" --save "";
+                fi;
+                if [ -n "$$args_pass" ]; then set -- "$$@" --requirepass "$$args_pass"; fi;
+                exec redis-server "$$@"
+        volumes:
+            - '${SPMB_REDIS_DATA_DIR:-./data/redis}:/data'
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 10s
+            timeout: 5s
+            retries: 5
+        networks:
+            - data
 
 networks:
-  # Jaringan keluar untuk app/queue/scheduler (OpenWA, SMTP, reverse proxy)
-  default: {}
-  # Jaringan terisolasi khusus postgres & redis (tanpa port host & tanpa akses internet keluar)
-  data:
-    internal: true
+    # Jaringan keluar untuk app/queue/scheduler (OpenWA, SMTP, reverse proxy)
+    default: {}
+    # Jaringan terisolasi khusus postgres & redis (tanpa port host & tanpa akses internet keluar)
+    data:
+        internal: true

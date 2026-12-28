@@ -181,7 +181,7 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
         "docker-compose.yml must live at repository root (no stale docker/docker-compose.yml)"
     );
     assert!(
-        !compose.contains("\n    build:\n")
+        compose.lines().all(|l| l.trim() != "build:")
             && compose.matches("ghcr.io/idath7/pmb-app").count() == 3
             && compose.matches("SPMB_IMAGE_TAG").count() == 3,
         "root docker-compose.yml must be zero-clone image-only (no build: section) using GHCR image on app/queue/scheduler"
@@ -215,7 +215,8 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
         "docker/.env.example must exist as the production Docker environment template"
     );
     assert!(
-        compose.matches("env_file:\n      - .env").count() == 3
+        compose.lines().filter(|l| l.trim() == "env_file:").count() == 3
+            && compose.lines().filter(|l| l.trim() == "- .env").count() == 3
             && !compose.contains("- ../.env")
             && compose
                 .lines()
@@ -223,12 +224,12 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
         "root docker-compose.yml must load standard root .env on all 3 app services (never docker/.env)"
     );
     let postgres_block = compose
-        .split("\n  postgres:\n")
+        .split("\n    postgres:\n")
         .nth(1)
-        .and_then(|s| s.split("\n  # Pub/Sub").next())
+        .and_then(|s| s.split("\n    # Pub/Sub").next())
         .expect("postgres service block must exist");
     let redis_block = compose
-        .split("\n  redis:\n")
+        .split("\n    redis:\n")
         .nth(1)
         .and_then(|s| s.split("\nnetworks:").next())
         .expect("redis service block must exist");
@@ -244,7 +245,7 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
             && !compose.contains("POSTGRES_PORT"),
         "docker-compose.yml must isolate postgres and redis on an internal Docker network"
     );
-    let ports_count = compose.matches("\n    ports:\n").count();
+    let ports_count = compose.lines().filter(|l| l.trim() == "ports:").count();
     assert_eq!(
         ports_count, 1,
         "only the app service should publish a host port in docker-compose.yml"
@@ -284,7 +285,7 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
         "docker-compose.yml must expose manual PostgreSQL and Redis tuning variables"
     );
     assert!(
-        compose.contains(":/var/lib/postgresql\"") && !compose.contains(":/var/lib/postgresql/data"),
+        compose.contains(":/var/lib/postgresql") && !compose.contains(":/var/lib/postgresql/data"),
         "docker-compose.yml must mount postgres:19-alpine to /var/lib/postgresql (PG 18/19+ standard)"
     );
     assert!(
