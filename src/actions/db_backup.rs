@@ -859,11 +859,11 @@ fn inspect_backup_file(path: &Path, filename: &str, psql_available: bool) -> lar
     let can_web_restore = format == "native-sql-v1" || psql_available;
     let terminal_restore_cmd = if filename.ends_with(".sql.gz") {
         format!(
-            "gunzip -c \"$SPMB_BACKUPS_DIR/{filename}\" | docker compose -f docker/docker-compose.yml exec -T postgres sh -c 'psql -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -v ON_ERROR_STOP=1'"
+            "gunzip -c \"$SPMB_BACKUPS_DIR/{filename}\" | docker compose exec -T postgres sh -c 'psql -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -v ON_ERROR_STOP=1'"
         )
     } else {
         format!(
-            "cat \"$SPMB_BACKUPS_DIR/{filename}\" | docker compose -f docker/docker-compose.yml exec -T postgres sh -c 'psql -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -v ON_ERROR_STOP=1'"
+            "cat \"$SPMB_BACKUPS_DIR/{filename}\" | docker compose exec -T postgres sh -c 'psql -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -v ON_ERROR_STOP=1'"
         )
     };
 

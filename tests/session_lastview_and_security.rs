@@ -175,12 +175,20 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
         "docker/Dockerfile must stay on up-to-date Active LTS & Debian Trixie images (no oldstable/legacy versions)"
     );
 
-    let compose = std::fs::read_to_string("docker/docker-compose.yml")?;
+    let compose = std::fs::read_to_string("docker-compose.yml")?;
+    assert!(
+        !std::path::Path::new("docker/docker-compose.yml").exists(),
+        "docker-compose.yml must live at repository root (no stale docker/docker-compose.yml)"
+    );
+    assert!(
+        compose.contains("context: .") && compose.contains("dockerfile: docker/Dockerfile"),
+        "root docker-compose.yml must build from context '.' using docker/Dockerfile"
+    );
     assert!(
         compose.contains("postgres:19-alpine")
             && compose.contains("redis:8-alpine")
             && !compose.contains("redis:7-alpine"),
-        "docker/docker-compose.yml must use up-to-date postgres:19-alpine and redis:8-alpine"
+        "docker-compose.yml must use up-to-date postgres:19-alpine and redis:8-alpine"
     );
     let ci_yml = std::fs::read_to_string(".github/workflows/ci.yml")?;
     assert!(
@@ -189,11 +197,15 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
     );
     assert!(
         std::path::Path::new("docker/.env.example").exists(),
-        "docker/.env.example must exist as the dedicated Docker environment template"
+        "docker/.env.example must exist as the production Docker environment template"
     );
     assert!(
-        compose.contains("- .env") && !compose.contains("- ../.env"),
-        "docker/docker-compose.yml must load dedicated docker/.env (not root ../.env)"
+        compose.matches("env_file:\n      - .env").count() == 3
+            && !compose.contains("- ../.env")
+            && compose
+                .lines()
+                .all(|l| !l.contains("docker/.env") || l.contains("docker/.env.example")),
+        "root docker-compose.yml must load standard root .env on all 3 app services (never docker/.env)"
     );
     let postgres_block = compose
         .split("\n  postgres:\n")
@@ -207,7 +219,7 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
         .expect("redis service block must exist");
     assert!(
         !postgres_block.contains("ports:") && !redis_block.contains("ports:"),
-        "docker/docker-compose.yml must not publish PostgreSQL or Redis ports to the host"
+        "docker-compose.yml must not publish PostgreSQL or Redis ports to the host"
     );
     assert!(
         postgres_block.contains("- data")
@@ -215,24 +227,24 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
             && compose.contains("internal: true")
             && !compose.contains("POSTGRES_BIND_HOST")
             && !compose.contains("POSTGRES_PORT"),
-        "docker/docker-compose.yml must isolate postgres and redis on an internal Docker network"
+        "docker-compose.yml must isolate postgres and redis on an internal Docker network"
     );
     let ports_count = compose.matches("\n    ports:\n").count();
     assert_eq!(
         ports_count, 1,
-        "only the app service should publish a host port in docker/docker-compose.yml"
+        "only the app service should publish a host port in docker-compose.yml"
     );
     assert!(
         compose.contains("TRUSTED_PROXIES"),
-        "docker/docker-compose.yml must configure TRUSTED_PROXIES for reverse proxy deployments"
+        "docker-compose.yml must configure TRUSTED_PROXIES for reverse proxy deployments"
     );
     assert!(
         !compose.contains(":-8000") && !compose.contains(":-18080"),
-        "docker/docker-compose.yml must not hardcode a default host APP_PORT"
+        "docker-compose.yml must not hardcode a default host APP_PORT"
     );
     assert!(
         compose.contains("${APP_BIND_HOST:-0.0.0.0}:${APP_PORT:?") && compose.contains(":${CONTAINER_PORT:-8080}"),
-        "docker/docker-compose.yml must require explicit APP_PORT from server operator"
+        "docker-compose.yml must require explicit APP_PORT from server operator"
     );
     assert!(
         !dockerfile.contains("SERVER_PORT=8000") && dockerfile.contains("${SERVER_PORT:-8080}"),
@@ -250,23 +262,23 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
         "APP_KEY:?",
         "POSTGRES_PASSWORD:?",
     ] {
-        assert!(compose.contains(var), "docker/docker-compose.yml must require {var}");
+        assert!(compose.contains(var), "docker-compose.yml must require {var}");
     }
     assert!(
         compose.contains("POSTGRES_SHARED_BUFFERS") && compose.contains("REDIS_MAXMEMORY"),
-        "docker/docker-compose.yml must expose manual PostgreSQL and Redis tuning variables"
+        "docker-compose.yml must expose manual PostgreSQL and Redis tuning variables"
     );
     assert!(
         compose.contains(":/var/lib/postgresql\"") && !compose.contains(":/var/lib/postgresql/data"),
-        "docker/docker-compose.yml must mount postgres:19-alpine to /var/lib/postgresql (PG 18/19+ standard)"
+        "docker-compose.yml must mount postgres:19-alpine to /var/lib/postgresql (PG 18/19+ standard)"
     );
     assert!(
         compose.contains("QUEUE_WORK_CONCURRENCY") && compose.contains("QUEUE_WORK_SLEEP"),
-        "docker/docker-compose.yml must wire queue worker tuning from docker/.env"
+        "docker-compose.yml must wire queue worker tuning from root .env"
     );
     assert!(
         compose.contains("REDIS_PASSWORD") && compose.contains("redis://:<password>@redis:6379"),
-        "docker/docker-compose.yml must fail fast when REDIS_PASSWORD is set without auth in REDIS_URL"
+        "docker-compose.yml must fail fast when REDIS_PASSWORD is set without auth in REDIS_URL"
     );
     let docker_env_example = std::fs::read_to_string("docker/.env.example")?;
     assert!(
@@ -277,7 +289,7 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
     );
     assert!(
         compose.matches(":/app/storage/app/private/backups").count() == 3,
-        "docker/docker-compose.yml must mount SPMB_BACKUPS_DIR on app, queue, and scheduler"
+        "docker-compose.yml must mount SPMB_BACKUPS_DIR on app, queue, and scheduler"
     );
 
     // Verify cross-OS terminal updaters (Linux update.sh + Windows update-local.ps1/.bat)
@@ -288,11 +300,13 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
     );
     assert!(
         update_sh.contains("git pull --ff-only")
+            && update_sh.contains("COMPOSE_FILE=\"docker-compose.yml\"")
+            && update_sh.contains("DOCKER_ENV_FILE=\".env\"")
             && update_sh.contains("read_docker_env_var")
             && update_sh.contains("classify_changes_from_list")
             && !update_sh.contains("source \"$DOCKER_ENV_FILE\"")
-            && !update_sh.contains("source docker/.env"),
-        "update.sh must use safe ff-only pull, safe env reader, and smart classifier"
+            && !update_sh.contains("source .env"),
+        "update.sh must use root docker-compose.yml, root .env, safe ff-only pull, safe env reader, and smart classifier"
     );
     let update_ps1 = std::fs::read_to_string("update-local.ps1")?;
     assert!(
@@ -313,8 +327,8 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
 
     let dockerignore = std::fs::read_to_string(".dockerignore")?;
     assert!(
-        dockerignore.lines().any(|l| l.trim() == "**/.env"),
-        ".dockerignore must exclude nested docker/.env from build context"
+        dockerignore.lines().any(|l| l.trim() == ".env") && dockerignore.lines().any(|l| l.trim() == "**/.env"),
+        ".dockerignore must exclude root .env and nested .env files from build context"
     );
     assert!(
         !dockerignore

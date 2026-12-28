@@ -3,7 +3,7 @@
 Panduan end-to-end untuk menjalankan **Portal Web SPMB** di server **Linux Docker Production** dengan arsitektur:
 - **100% Aset Offline** (tanpa CDN eksternal — font, ikon, grafik, dan bundle frontend dibundel ke dalam image).
 - **Base Image Up-to-Date & Active LTS** (`node:26-trixie-slim`, `rust:1-slim-trixie`, `debian:trixie-slim` + `libssl3t64`, `postgres:19-alpine`, `redis:8-alpine`).
-- **Kendali Penuh `docker/.env`** (terpisah dari `.env` lokal).
+- **Standar Lokasi `.env` Root** (`docker-compose.yml` & `.env` sama-sama di folder root proyek; template produksi disalin dari `docker/.env.example`).
 - **Isolasi Port Anti-Konflik** (`postgres` & `redis` terkunci di jaringan internal `data: internal: true` tanpa port host; hanya container `app` yang membuka 1 port bebas `APP_PORT`).
 
 ---
@@ -12,7 +12,7 @@ Panduan end-to-end untuk menjalankan **Portal Web SPMB** di server **Linux Docke
 
 1. [Prasyarat Server & Arsitektur Stack](#1-prasyarat-server--arsitektur-stack)
 2. [Clone Repositori di Server Linux](#2-clone-repositori-di-server-linux)
-3. [Konfigurasi `docker/.env` (Kendali Penuh Produksi)](#3-konfigurasi-dockerenv-kendali-penuh-produksi)
+3. [Konfigurasi `.env` (Kendali Penuh Produksi)](#3-konfigurasi-env-kendali-penuh-produksi)
 4. [Siapkan Folder Bind Mount Host & Hak Akses](#4-siapkan-folder-bind-mount-host--hak-akses)
 5. [Validasi, Build & Jalankan Stack](#5-validasi-build--jalankan-stack)
 6. [Migrasi Database, Data Awal & Pengamanan Akun](#6-migrasi-database-data-awal--pengamanan-akun)
@@ -39,7 +39,7 @@ Panduan end-to-end untuk menjalankan **Portal Web SPMB** di server **Linux Docke
     echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
     ```
 
-### 5 Container dalam Stack (`docker/docker-compose.yml`)
+### 5 Container dalam Stack (`docker-compose.yml`)
 
 | Service | Image / Build | Port Host | Jaringan | Peran |
 | --- | --- | --- | --- | --- |
@@ -63,13 +63,13 @@ chmod +x update.sh
 
 ---
 
-## 3. Konfigurasi `docker/.env` (Kendali Penuh Produksi)
+## 3. Konfigurasi `.env` (Kendali Penuh Produksi)
 
-Seluruh konfigurasi produksi disimpan di **`docker/.env`** (terpisah dari `.env` root dan otomatis diabaikan oleh `.gitignore` serta `.dockerignore`).
+Seluruh konfigurasi produksi disimpan di file standar **`.env` di folder root proyek** (disalin dari template `docker/.env.example`, otomatis diabaikan oleh `.gitignore` serta `.dockerignore`).
 
 ### 3.1 Salin template & hasilkan kredensial acak kuat
 ```bash
-cp docker/.env.example docker/.env
+cp docker/.env.example .env
 
 # 1. Buat APP_KEY berformat resmi Laravel Rust (base64 + 32 byte acak)
 echo "APP_KEY=base64:$(openssl rand -base64 32)"
@@ -90,9 +90,9 @@ id -u && id -g
 ss -tlnp | grep ':18080 ' || echo "Port bebas digunakan"
 ```
 
-### 3.3 Sunting `docker/.env`
+### 3.3 Sunting `.env`
 ```bash
-nano docker/.env
+nano .env
 ```
 
 Minimal wajib mengisi variabel berikut (sesuaikan domain, port, dan path server Anda):
@@ -151,7 +151,7 @@ REDIS_URL=redis://:<TEMPEL_REDIS_PASSWORD>@redis:6379
 ## 4. Siapkan Folder Bind Mount Host & Hak Akses
 
 ```bash
-set -a && source docker/.env && set +a
+set -a && source .env && set +a
 
 sudo mkdir -p "$SPMB_STORAGE_DIR" "$SPMB_PG_DATA_DIR" "$SPMB_REDIS_DATA_DIR" "$SPMB_BACKUPS_DIR"
 sudo chown -R "${SPMB_UID:-1000}:${SPMB_GID:-1000}" "$SPMB_STORAGE_DIR" "$SPMB_BACKUPS_DIR"
@@ -167,14 +167,14 @@ sudo chown -R "${SPMB_UID:-1000}:${SPMB_GID:-1000}" "$SPMB_STORAGE_DIR" "$SPMB_B
 
 ```bash
 # 1. Validasi seluruh variabel wajib & sintaks docker-compose.yml
-docker compose -f docker/docker-compose.yml config > /dev/null && echo "Konfigurasi Compose valid!"
+docker compose config > /dev/null && echo "Konfigurasi Compose valid!"
 
 # 2. Build image & jalankan seluruh 5 container di background
 # (Build pertama kali memakan waktu ±5-10 menit untuk Rust release & aset Vite offline)
-docker compose -f docker/docker-compose.yml up -d --build
+docker compose up -d --build
 
 # 3. Cek status seluruh container hingga Up / healthy
-docker compose -f docker/docker-compose.yml ps
+docker compose ps
 
 # 4. Uji endpoint healthcheck internal
 curl -i "http://127.0.0.1:${APP_PORT}/up"
@@ -188,10 +188,10 @@ Pastikan respons `curl` mengembalikan **`HTTP/1.1 200 OK`**.
 
 ```bash
 # 1. Jalankan seluruh migrasi PostgreSQL 19
-docker compose -f docker/docker-compose.yml exec app spmb migrate --force
+docker compose exec app spmb migrate --force
 
 # 2. Isi role, permission RBAC, pengaturan awal, template WA & akun panitia awal (aman diulang)
-docker compose -f docker/docker-compose.yml exec app spmb db:seed --force
+docker compose exec app spmb db:seed --force
 ```
 
 ### Akun Awal Seeder — WAJIB SEGERA DIAMANKAN
@@ -215,7 +215,7 @@ Seeder bawaan (`database/seeders/mod.rs`) membuat 3 akun awal dengan sandi **`pa
    - **Domain Names:** `spmb.sekolah.sch.id`
    - **Scheme:** `http`
    - **Forward Hostname / IP:** IP host server atau `host.docker.internal` (sesuai jaringan Docker NPM Anda)
-   - **Forward Port:** `<APP_PORT>` (sesuai `docker/.env`, mis. `18080`)
+   - **Forward Port:** `<APP_PORT>` (sesuai `.env`, mis. `18080`)
    - Aktifkan **Block Common Exploits**.
 2. **Tab SSL:** pilih Let's Encrypt, aktifkan **Force SSL**, **HTTP/2 Support**, dan **HSTS Enabled**.
 3. **Tab Advanced → Custom Nginx Configuration** *(wajib agar lonceng notifikasi SSE real-time tidak dibuffer)*:
@@ -241,7 +241,7 @@ Konfigurasi lengkap untuk **Nginx native**, **Caddy**, serta penguncian integras
 
 > **Aturan Keamanan Reverse Proxy:**
 > - **Jangan** menambahkan `proxy_hide_header Content-Security-Policy;` atau `proxy_hide_header X-Frame-Options;` agar proteksi anti-embedding (`X-Frame-Options: DENY`, `frame-ancestors 'none'`, `object-src 'none'`) tetap bekerja.
-> - Pastikan subnet Docker reverse proxy tercatat di `TRUSTED_PROXIES` pada `docker/.env` agar IP klien asli terbaca di `audit_logs` dan `API_ALLOWED_CIDRS`.
+> - Pastikan subnet Docker reverse proxy tercatat di `TRUSTED_PROXIES` pada `.env` agar IP klien asli terbaca di `audit_logs` dan `API_ALLOWED_CIDRS`.
 
 ---
 
@@ -253,7 +253,7 @@ Container `app`, `queue`, dan `scheduler` sudah dibekali `extra_hosts: host.dock
 - **OpenWA di domain publik HTTPS:** atur ke `https://wa.domain-anda.sch.id`.
 - Klik tombol **Uji Koneksi** di halaman **Pengaturan** untuk memverifikasi konektivitas dari container.
 
-> *Catatan:* Variabel `OPENWA_BASE_URL` dan `OPENWA_API_KEY` di `docker/.env` hanya berfungsi sebagai **fallback** bila kolom di database (Panel Admin → Pengaturan) masih kosong.
+> *Catatan:* Variabel `OPENWA_BASE_URL` dan `OPENWA_API_KEY` di `.env` hanya berfungsi sebagai **fallback** bila kolom di database (Panel Admin → Pengaturan) masih kosong.
 
 ---
 
@@ -267,21 +267,21 @@ cd /opt/spmb
 Atau jalankan langsung via flag CLI:
 - `./update.sh --smart` — **Smart Update**: `git pull --ff-only`, otomatis buat backup PostgreSQL `.sql.gz` (rotasi 10 berkas terbaru) bila ada migrasi baru, klasifikasi perubahan cerdas (`DOCS_ONLY` tanpa restart / `COMPOSE_ONLY` `up -d` / `REBUILD_APP` `up -d --build`), jalankan `spmb migrate --force`, lalu tunggu `/up` sehat.
 - `./update.sh --pull-only` — hanya menarik kode terbaru dari Git.
-- `./update.sh --apply-env` — menerapkan perubahan `docker/.env` (`up -d`).
+- `./update.sh --apply-env` — menerapkan perubahan `.env` (`up -d`).
 - `./update.sh --rebuild` — build ulang paksa + migrasi (tambahkan `--rebuild-no-cache` bila ingin build bersih tanpa cache).
 - `./update.sh --backup` — buat backup manual `pg_dump` (`.sql.gz`) ke `$SPMB_BACKUPS_DIR`.
 - `./update.sh --rollback` — rollback aman ke commit terakhir yang sehat (dengan konfirmasi ketik `ROLLBACK`).
 - `./update.sh --status` — tampilkan branch/commit Git, versi aplikasi, dan status semua container.
 
-### 9.2 Mengubah Konfigurasi `docker/.env`
+### 9.2 Mengubah Konfigurasi `.env`
 - **Jangan** memakai `docker compose restart` karena tidak membaca ulang perubahan `.env`.
 - Jalankan `./update.sh --apply-env` atau:
   ```bash
-  docker compose -f docker/docker-compose.yml up -d
+  docker compose up -d
   ```
 - Khusus bila mengubah `SPMB_UID` atau `SPMB_GID`, wajib sertakan `--build`:
   ```bash
-  docker compose -f docker/docker-compose.yml up -d --build
+  docker compose up -d --build
   ```
 
 ### 9.3 Backup & Pemulihan Database
@@ -289,13 +289,13 @@ Atau jalankan langsung via flag CLI:
 - **CLI di Server:**
   ```bash
   # Backup via aplikasi (Native Rust SQL Dump .sql.gz)
-  docker compose -f docker/docker-compose.yml exec app spmb db:backup
+  docker compose exec app spmb db:backup
 
   # Backup via pg_dump container postgres
   ./update.sh --backup
 
   # Akses psql langsung tanpa membuka port host 5432
-  docker compose -f docker/docker-compose.yml exec postgres psql -U spmb -d spmb
+  docker compose exec postgres psql -U spmb -d spmb
   ```
 
 ---
@@ -305,8 +305,8 @@ Atau jalankan langsung via flag CLI:
 | Gejala | Penyebab & Solusi |
 | --- | --- |
 | Build Rust gagal dengan **`exit code 137`** | RAM server habis saat kompilasi release → tambahkan swap 4 GB (lihat [Bagian 1](#1-prasyarat-server--arsitektur-stack)) lalu jalankan ulang `up -d --build`. |
-| Container `app`/`queue`/`scheduler` keluar dengan error **`REDIS_PASSWORD`** | `REDIS_PASSWORD` diisi di `docker/.env`, tetapi `REDIS_URL` belum menyertakan sandi → set `REDIS_URL=redis://:<password>@redis:6379` lalu jalankan `docker compose -f docker/docker-compose.yml up -d`. |
+| Container `app`/`queue`/`scheduler` keluar dengan error **`REDIS_PASSWORD`** | `REDIS_PASSWORD` diisi di `.env`, tetapi `REDIS_URL` belum menyertakan sandi → set `REDIS_URL=redis://:<password>@redis:6379` lalu jalankan `docker compose up -d`. |
 | Error `Permission denied` saat unggah berkas atau membuat backup | Pemilik folder `$SPMB_STORAGE_DIR` / `$SPMB_BACKUPS_DIR` berbeda dengan `SPMB_UID:SPMB_GID` → jalankan `sudo chown -R "${SPMB_UID}:${SPMB_GID}" "$SPMB_STORAGE_DIR" "$SPMB_BACKUPS_DIR"`, dan `up -d --build` bila UID/GID diubah. |
-| Mengubah `POSTGRES_PASSWORD` di `docker/.env` lalu gagal konek DB | Image PostgreSQL hanya menerapkan `POSTGRES_PASSWORD` saat folder data kosong (`initdb` pertama) → perbarui password di DB terlebih dulu: `docker compose -f docker/docker-compose.yml exec postgres psql -U spmb -d spmb -c "ALTER ROLE spmb WITH PASSWORD 'password_baru';"` lalu samakan di `docker/.env` dan jalankan `up -d`. |
-| Lonceng notifikasi tidak tampil *live* di balik proxy | Pastikan blok `location ~ ^/(admin\|portal)/notifications/stream$` dengan `proxy_buffering off;` aktif di NPM/Nginx, atau cek log: `docker compose -f docker/docker-compose.yml logs -f --tail=100 app queue`. |
-| Melihat log real-time seluruh layanan | `docker compose -f docker/docker-compose.yml logs -f --tail=100 app queue scheduler` |
+| Mengubah `POSTGRES_PASSWORD` di `.env` lalu gagal konek DB | Image PostgreSQL hanya menerapkan `POSTGRES_PASSWORD` saat folder data kosong (`initdb` pertama) → perbarui password di DB terlebih dulu: `docker compose exec postgres psql -U spmb -d spmb -c "ALTER ROLE spmb WITH PASSWORD 'password_baru';"` lalu samakan di `.env` dan jalankan `up -d`. |
+| Lonceng notifikasi tidak tampil *live* di balik proxy | Pastikan blok `location ~ ^/(admin\|portal)/notifications/stream$` dengan `proxy_buffering off;` aktif di NPM/Nginx, atau cek log: `docker compose logs -f --tail=100 app queue`. |
+| Melihat log real-time seluruh layanan | `docker compose logs -f --tail=100 app queue scheduler` |

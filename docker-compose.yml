@@ -1,11 +1,12 @@
 # ==============================================================================
 # Portal Web SPMB — Linux Docker Compose Stack
-# Kendali penuh melalui file khusus: docker/.env (salin dari docker/.env.example)
-#   cp docker/.env.example docker/.env
-#   docker compose -f docker/docker-compose.yml up -d --build
-#   docker compose -f docker/docker-compose.yml exec app spmb migrate --force
+# File environment standar berada di folder root proyek: .env
+#   cp docker/.env.example .env
+#   nano .env
+#   docker compose up -d --build
+#   docker compose exec app spmb migrate --force
 #
-# Catatan penting saat mengubah docker/.env:
+# Catatan penting saat mengubah .env:
 # - Perubahan env TIDAK aktif dengan `docker compose restart`; jalankan `up -d`.
 # - Perubahan SPMB_UID/SPMB_GID wajib disertai `--build`.
 # - Binary spmb, public/build, resources/views, dan lang terbundel di image.
@@ -14,7 +15,7 @@
 services:
   app:
     build:
-      context: ..
+      context: .
       dockerfile: docker/Dockerfile
       args:
         SPMB_UID: ${SPMB_UID:-1000}
@@ -27,26 +28,26 @@ services:
       - -c
       - >-
         if [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_URL" = "redis://redis:6379" ]; then
-          echo "ERROR: REDIS_PASSWORD diisi di docker/.env tetapi REDIS_URL belum menyertakan password (isi REDIS_URL=redis://:<password>@redis:6379)." >&2;
+          echo "ERROR: REDIS_PASSWORD diisi di .env tetapi REDIS_URL belum menyertakan password (isi REDIS_URL=redis://:<password>@redis:6379)." >&2;
           exit 1;
         fi;
         exec spmb serve --host "$$SERVER_HOST" --port "$$SERVER_PORT"
     env_file:
       - .env
     environment:
-      APP_KEY: "${APP_KEY:?Atur APP_KEY acak kuat di docker/.env}"
+      APP_KEY: "${APP_KEY:?Atur APP_KEY acak kuat di .env}"
       SERVER_HOST: "${CONTAINER_HOST:-0.0.0.0}"
       SERVER_PORT: "${CONTAINER_PORT:-8080}"
       TRUSTED_PROXIES: "${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1}"
-      DATABASE_URL: "${DATABASE_URL:-postgres://${POSTGRES_USER:-spmb}:${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di docker/.env}@postgres:5432/${POSTGRES_DB:-spmb}}"
+      DATABASE_URL: "${DATABASE_URL:-postgres://${POSTGRES_USER:-spmb}:${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di .env}@postgres:5432/${POSTGRES_DB:-spmb}}"
       REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
     ports:
-      # APP_PORT wajib ditetapkan sendiri di docker/.env atau CLI (tanpa port default tetap).
+      # APP_PORT wajib ditetapkan sendiri di .env atau CLI (tanpa port default tetap).
       # Set APP_BIND_HOST=127.0.0.1 bila seluruh trafik lewat reverse proxy host (Nginx/Caddy).
-      - "${APP_BIND_HOST:-0.0.0.0}:${APP_PORT:?Atur APP_PORT di docker/.env atau CLI sesuai port kosong di server}:${CONTAINER_PORT:-8080}"
+      - "${APP_BIND_HOST:-0.0.0.0}:${APP_PORT:?Atur APP_PORT di .env atau CLI sesuai port kosong di server}:${CONTAINER_PORT:-8080}"
     volumes:
-      - "${SPMB_STORAGE_DIR:?Atur SPMB_STORAGE_DIR di docker/.env}:/app/storage"
-      - "${SPMB_BACKUPS_DIR:?Atur SPMB_BACKUPS_DIR di docker/.env}:/app/storage/app/private/backups"
+      - "${SPMB_STORAGE_DIR:?Atur SPMB_STORAGE_DIR di .env}:/app/storage"
+      - "${SPMB_BACKUPS_DIR:?Atur SPMB_BACKUPS_DIR di .env}:/app/storage/app/private/backups"
     depends_on:
       postgres:
         condition: service_healthy
@@ -60,7 +61,7 @@ services:
 
   queue:
     build:
-      context: ..
+      context: .
       dockerfile: docker/Dockerfile
       args:
         SPMB_UID: ${SPMB_UID:-1000}
@@ -73,21 +74,21 @@ services:
       - -c
       - >-
         if [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_URL" = "redis://redis:6379" ]; then
-          echo "ERROR: REDIS_PASSWORD diisi di docker/.env tetapi REDIS_URL belum menyertakan password (isi REDIS_URL=redis://:<password>@redis:6379)." >&2;
+          echo "ERROR: REDIS_PASSWORD diisi di .env tetapi REDIS_URL belum menyertakan password (isi REDIS_URL=redis://:<password>@redis:6379)." >&2;
           exit 1;
         fi;
         exec spmb queue:work --concurrency "$$QUEUE_WORK_CONCURRENCY" --sleep "$$QUEUE_WORK_SLEEP"
     env_file:
       - .env
     environment:
-      APP_KEY: "${APP_KEY:?Atur APP_KEY acak kuat di docker/.env}"
-      DATABASE_URL: "${DATABASE_URL:-postgres://${POSTGRES_USER:-spmb}:${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di docker/.env}@postgres:5432/${POSTGRES_DB:-spmb}}"
+      APP_KEY: "${APP_KEY:?Atur APP_KEY acak kuat di .env}"
+      DATABASE_URL: "${DATABASE_URL:-postgres://${POSTGRES_USER:-spmb}:${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di .env}@postgres:5432/${POSTGRES_DB:-spmb}}"
       REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
       QUEUE_WORK_CONCURRENCY: "${QUEUE_WORK_CONCURRENCY:-1}"
       QUEUE_WORK_SLEEP: "${QUEUE_WORK_SLEEP:-3}"
     volumes:
-      - "${SPMB_STORAGE_DIR:?Atur SPMB_STORAGE_DIR di docker/.env}:/app/storage"
-      - "${SPMB_BACKUPS_DIR:?Atur SPMB_BACKUPS_DIR di docker/.env}:/app/storage/app/private/backups"
+      - "${SPMB_STORAGE_DIR:?Atur SPMB_STORAGE_DIR di .env}:/app/storage"
+      - "${SPMB_BACKUPS_DIR:?Atur SPMB_BACKUPS_DIR di .env}:/app/storage/app/private/backups"
     depends_on:
       postgres:
         condition: service_healthy
@@ -101,7 +102,7 @@ services:
 
   scheduler:
     build:
-      context: ..
+      context: .
       dockerfile: docker/Dockerfile
       args:
         SPMB_UID: ${SPMB_UID:-1000}
@@ -114,19 +115,19 @@ services:
       - -c
       - >-
         if [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_URL" = "redis://redis:6379" ]; then
-          echo "ERROR: REDIS_PASSWORD diisi di docker/.env tetapi REDIS_URL belum menyertakan password (isi REDIS_URL=redis://:<password>@redis:6379)." >&2;
+          echo "ERROR: REDIS_PASSWORD diisi di .env tetapi REDIS_URL belum menyertakan password (isi REDIS_URL=redis://:<password>@redis:6379)." >&2;
           exit 1;
         fi;
         exec spmb schedule:work
     env_file:
       - .env
     environment:
-      APP_KEY: "${APP_KEY:?Atur APP_KEY acak kuat di docker/.env}"
-      DATABASE_URL: "${DATABASE_URL:-postgres://${POSTGRES_USER:-spmb}:${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di docker/.env}@postgres:5432/${POSTGRES_DB:-spmb}}"
+      APP_KEY: "${APP_KEY:?Atur APP_KEY acak kuat di .env}"
+      DATABASE_URL: "${DATABASE_URL:-postgres://${POSTGRES_USER:-spmb}:${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di .env}@postgres:5432/${POSTGRES_DB:-spmb}}"
       REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
     volumes:
-      - "${SPMB_STORAGE_DIR:?Atur SPMB_STORAGE_DIR di docker/.env}:/app/storage"
-      - "${SPMB_BACKUPS_DIR:?Atur SPMB_BACKUPS_DIR di docker/.env}:/app/storage/app/private/backups"
+      - "${SPMB_STORAGE_DIR:?Atur SPMB_STORAGE_DIR di .env}:/app/storage"
+      - "${SPMB_BACKUPS_DIR:?Atur SPMB_BACKUPS_DIR di .env}:/app/storage/app/private/backups"
     depends_on:
       postgres:
         condition: service_healthy
@@ -147,7 +148,7 @@ services:
       # Catatan: POSTGRES_DB/USER/PASSWORD hanya diterapkan saat folder data masih kosong (initdb pertama).
       POSTGRES_DB: "${POSTGRES_DB:-spmb}"
       POSTGRES_USER: "${POSTGRES_USER:-spmb}"
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di docker/.env}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di .env}"
       TZ: "${POSTGRES_TZ:-Asia/Jakarta}"
     command:
       - "postgres"
@@ -169,8 +170,8 @@ services:
     volumes:
       # Standar resmi Docker PostgreSQL 18/19+: mount ke /var/lib/postgresql
       # (PG 19 menyimpan cluster di <SPMB_PG_DATA_DIR>/19/docker -> ramah pg_upgrade --link ke PG 20+)
-      - "${SPMB_PG_DATA_DIR:?Atur SPMB_PG_DATA_DIR di docker/.env}:/var/lib/postgresql"
-      - "${SPMB_BACKUPS_DIR:?Atur SPMB_BACKUPS_DIR di docker/.env}:/backups"
+      - "${SPMB_PG_DATA_DIR:?Atur SPMB_PG_DATA_DIR di .env}:/var/lib/postgresql"
+      - "${SPMB_BACKUPS_DIR:?Atur SPMB_BACKUPS_DIR di .env}:/backups"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-spmb} -d ${POSTGRES_DB:-spmb}"]
       interval: 10s
@@ -215,7 +216,7 @@ services:
         if [ -n "$$args_pass" ]; then set -- "$$@" --requirepass "$$args_pass"; fi;
         exec redis-server "$$@"
     volumes:
-      - "${SPMB_REDIS_DATA_DIR:?Atur SPMB_REDIS_DATA_DIR di docker/.env}:/data"
+      - "${SPMB_REDIS_DATA_DIR:?Atur SPMB_REDIS_DATA_DIR di .env}:/data"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s

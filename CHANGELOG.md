@@ -2,6 +2,13 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.26.1] - 2026-12-28
+
+### Diubah
+- **Standarisasi Lokasi `.env` & `docker-compose.yml` di Folder Root Proyek:**
+  - Memindahkan `docker/docker-compose.yml` ke `docker-compose.yml` di folder root proyek sehingga file environment produksi kembali ke lokasi standar **`.env` di folder root** (cukup jalankan `cp docker/.env.example .env` lalu `docker compose up -d --build` tanpa flag `-f` maupun `--env-file`).
+  - Memperbarui `update.sh` (termasuk peringatan otomatis bila terdeteksi file lama `docker/.env`), perintah pemulihan backup di `/admin/backups`, panduan deploy (`docs/DEPLOY_DOCKER.md`, `docker/REVERSE_PROXY_SSE.md`, `README.md`), dan pemeriksaan keamanan environment.
+
 ## [1.26.0] - 2026-12-28
 
 ### Ditambahkan

@@ -5,7 +5,7 @@
 #   ./update.sh                  # Menu interaktif lengkap
 #   ./update.sh --smart          # Smart Update (otomatis & cerdas)
 #   ./update.sh --pull-only      # Hanya git pull --ff-only
-#   ./update.sh --apply-env      # Terapkan perubahan docker/.env (up -d)
+#   ./update.sh --apply-env      # Terapkan perubahan .env (up -d)
 #   ./update.sh --rebuild        # Full rebuild & migrate
 #   ./update.sh --backup         # Backup database ke SPMB_BACKUPS_DIR
 #   ./update.sh --rollback       # Rollback aman ke commit sebelumnya
@@ -14,8 +14,9 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-COMPOSE_FILE="docker/docker-compose.yml"
-DOCKER_ENV_FILE="docker/.env"
+COMPOSE_FILE="docker-compose.yml"
+DOCKER_ENV_FILE=".env"
+LEGACY_DOCKER_ENV_FILE="docker/.env"
 LAST_GOOD_REF_FILE=".git/spmb-last-good-commit"
 PREUPDATE_RETENTION=10
 
@@ -46,7 +47,7 @@ ok()    { printf '%s[OK]%s %s\n' "$C_GREEN" "$C_RESET" "$*"; }
 warn()  { printf '%s[PERINGATAN]%s %s\n' "$C_YELLOW" "$C_RESET" "$*"; }
 err()   { printf '%s[GALAT]%s %s\n' "$C_RED" "$C_RESET" "$*" >&2; }
 
-# Safe line-by-line reader for docker/.env (NO `source` / NO `eval` execution)
+# Safe line-by-line reader for .env (NO `source` / NO `eval` execution)
 read_docker_env_var() {
   local target_key="$1"
   local env_path="${2:-$DOCKER_ENV_FILE}"
@@ -109,7 +110,7 @@ classify_changes_from_list() {
       src/*|resources/*|database/*|lang/*|public/*|Cargo.toml|Cargo.lock|build.rs|CHANGELOG.md|package.json|package-lock.json|vite.config.ts|tsconfig.json|docker/Dockerfile)
         CHANGE_MODE="REBUILD_APP"
         ;;
-      docker/docker-compose.yml)
+      docker-compose.yml)
         if [[ "$CHANGE_MODE" != "REBUILD_APP" ]]; then
           CHANGE_MODE="COMPOSE_ONLY"
         fi
@@ -158,7 +159,11 @@ require_docker_compose() {
     return 1
   fi
   if [[ ! -f "$DOCKER_ENV_FILE" ]]; then
-    err "File $DOCKER_ENV_FILE belum ditemukan. Salin dulu dari docker/.env.example."
+    if [[ -f "$LEGACY_DOCKER_ENV_FILE" ]]; then
+      err "File .env belum ditemukan di root proyek (terdeteksi file lama $LEGACY_DOCKER_ENV_FILE). Pindahkan dengan: mv $LEGACY_DOCKER_ENV_FILE $DOCKER_ENV_FILE"
+    else
+      err "File $DOCKER_ENV_FILE belum ditemukan di root proyek. Salin dulu dari docker/.env.example (cp docker/.env.example .env)."
+    fi
     return 1
   fi
   return 0
@@ -573,7 +578,7 @@ Pemakaian:
   ./update.sh                   Buka menu interaktif
   ./update.sh --smart           Smart Update otomatis (deteksi diff + auto-backup bila ada migrasi)
   ./update.sh --pull-only       Hanya git pull --ff-only tanpa sentuh container
-  ./update.sh --apply-env       Validasi & terapkan docker/.env (docker compose up -d)
+  ./update.sh --apply-env       Validasi & terapkan .env (docker compose up -d)
   ./update.sh --rebuild         Build ulang image + up -d + migrate --force
   ./update.sh --rebuild-no-cache Build ulang tanpa cache + up -d + migrate --force
   ./update.sh --backup          Backup database pg_dump (.sql.gz) ke SPMB_BACKUPS_DIR
@@ -601,7 +606,7 @@ interactive_menu() {
     printf '%s----------------------------------------------------------------%s\n' "$C_DIM" "$C_RESET"
     printf '  [1] Smart Update (Otomatis & Cerdas — Direkomendasikan)\n'
     printf '  [2] Hanya Pull Kode (git pull --ff-only, tanpa sentuh container)\n'
-    printf '  [3] Terapkan Perubahan docker/.env (config + up -d tanpa rebuild)\n'
+    printf '  [3] Terapkan Perubahan .env (config + up -d tanpa rebuild)\n'
     printf '  [4] Full Rebuild & Migrasi (up -d --build + migrate --force)\n'
     printf '  [5] Backup Database Sekarang (pg_dump -> SPMB_BACKUPS_DIR)\n'
     printf '  [6] Rollback ke Commit Sebelumnya (aman, tanpa hapus data DB)\n'

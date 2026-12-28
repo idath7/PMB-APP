@@ -6,7 +6,7 @@ Dirancang khusus untuk kebutuhan sekolah & madrasah dengan fokus pada **aset 100
 
 ---
 
-## Fitur Utama (`v1.26.0`)
+## Fitur Utama (`v1.26.1`)
 
 - **Portal Publik & CMS Dinamis (`/`)**
   - Hero slider, banner informasi, alur & periode pendaftaran, program unggulan, linimasa tahapan, FAQ, widget bantuan WhatsApp, dan kustomisasi tipografi (8 font web lokal + unggah font kustom `.woff2`/`.ttf`).
@@ -81,24 +81,24 @@ Di Windows (FlyEnv), tersedia launcher siap pakai:
 
 ## Deploy Produksi Linux Docker
 
-Seluruh konfigurasi produksi dipisahkan penuh di **`docker/.env`** (disalin dari **`docker/.env.example`**) agar tidak bentrok dengan `.env` lokal:
+`docker-compose.yml` dan file aktif **`.env`** berada di **lokasi standar folder root proyek** (template siap produksi disalin dari **`docker/.env.example`**):
 - **Hanya container `app`** yang membuka 1 port bebas ke host (**`APP_PORT`** wajib ditentukan sendiri — tanpa port default tetap).
 - **`postgres` & `redis` terisolasi penuh** pada jaringan internal `data: internal: true` (tanpa port host, anti konflik `5432`/`6379`).
 - Data persisten dipetakan dinamis ke folder host Linux melalui `SPMB_STORAGE_DIR`, `SPMB_PG_DATA_DIR` (mount resmi PG 18/19+ `/var/lib/postgresql`), `SPMB_REDIS_DATA_DIR`, dan `SPMB_BACKUPS_DIR`.
 
 ```bash
-cp docker/.env.example docker/.env
+cp docker/.env.example .env
 # Wajib isi: APP_KEY, APP_PORT, POSTGRES_PASSWORD, dan keempat SPMB_*_DIR (path absolut Linux)
-nano docker/.env
+nano .env
 
-set -a && source docker/.env && set +a
+set -a && source .env && set +a
 mkdir -p "$SPMB_STORAGE_DIR" "$SPMB_PG_DATA_DIR" "$SPMB_REDIS_DATA_DIR" "$SPMB_BACKUPS_DIR"
 chown -R "${SPMB_UID:-1000}:${SPMB_GID:-1000}" "$SPMB_STORAGE_DIR" "$SPMB_BACKUPS_DIR"
 
-docker compose -f docker/docker-compose.yml config
-docker compose -f docker/docker-compose.yml up -d --build
-docker compose -f docker/docker-compose.yml exec app spmb migrate --force
-docker compose -f docker/docker-compose.yml exec app spmb db:seed --force
+docker compose config
+docker compose up -d --build
+docker compose exec app spmb migrate --force
+docker compose exec app spmb db:seed --force
 ```
 
 ### Terminal Updater Interaktif (Smart Update, Hanya Pull, Backup & Rollback)
