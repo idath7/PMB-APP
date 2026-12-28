@@ -277,8 +277,13 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
         "docker-compose.yml must wire queue worker tuning from root .env"
     );
     assert!(
-        compose.contains("REDIS_PASSWORD") && compose.contains("redis://:<password>@redis:6379"),
-        "docker-compose.yml must fail fast when REDIS_PASSWORD is set without auth in REDIS_URL"
+        compose.contains("REDIS_PASSWORD")
+            && compose
+                .matches("REDIS_URL=\"redis://:$${REDIS_PASSWORD}@redis:6379\"")
+                .count()
+                == 3
+            && compose.contains("redis://:<password>@redis:6379"),
+        "docker-compose.yml must auto-derive authenticated REDIS_URL from REDIS_PASSWORD and fail fast on explicit unauthenticated URL"
     );
     let docker_env_example = std::fs::read_to_string("docker/.env.example")?;
     assert!(
@@ -287,6 +292,14 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
             && docker_env_example.contains("QUEUE_WORK_CONCURRENCY="),
         "docker/.env.example must expose real runtime tuning knobs read by laravel-rust"
     );
+    for inactive_key in ["INERTIA_SSR=", "MAIL_MAILER=", "RESEND_API_KEY=", "FILESYSTEM_DISK="] {
+        assert!(
+            !docker_env_example
+                .lines()
+                .any(|l| l.trim_start().starts_with(inactive_key)),
+            "docker/.env.example must not expose inactive/no-op variable {inactive_key}"
+        );
+    }
     assert!(
         compose.matches(":/app/storage/app/private/backups").count() == 3,
         "docker-compose.yml must mount SPMB_BACKUPS_DIR on app, queue, and scheduler"

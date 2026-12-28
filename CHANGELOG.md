@@ -2,6 +2,14 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.26.2] - 2026-12-28
+
+### Diperbaiki
+- **Audit Penuh & Pembersihan Variabel `.env` Docker Produksi (Nol Variabel Pajangan):**
+  - `docker-compose.yml` kini otomatis merangkai `REDIS_URL` berautentikasi saat `REDIS_PASSWORD` diisi dan `REDIS_URL` dikosongkan (tanpa harus mengetik sandi dua kali), sambil tetap menolak (*fail-fast*) bila `REDIS_URL` ditulis manual tanpa sandi.
+  - Menonaktifkan variabel tidak terpakai/non-aktif dari baris aktif template `docker/.env.example` (`INERTIA_SSR`, `MAIL_MAILER`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`, `RESEND_API_KEY`, `FILESYSTEM_DISK`) serta memperjelas prioritas `APP_NAME`, `LOG_DAILY_DAYS`, `TRUSTED_PROXIES`, dan `OPENWA_*` sesuai kode aktual aplikasi.
+  - Menambahkan penjaga tes otomatis agar variabel non-aktif tidak masuk kembali ke `docker/.env.example`.
+
 ## [1.26.1] - 2026-12-28
 
 ### Diubah

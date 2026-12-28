@@ -6,7 +6,7 @@ Dirancang khusus untuk kebutuhan sekolah & madrasah dengan fokus pada **aset 100
 
 ---
 
-## Fitur Utama (`v1.26.1`)
+## Fitur Utama (`v1.26.2`)
 
 - **Portal Publik & CMS Dinamis (`/`)**
   - Hero slider, banner informasi, alur & periode pendaftaran, program unggulan, linimasa tahapan, FAQ, widget bantuan WhatsApp, dan kustomisasi tipografi (8 font web lokal + unggah font kustom `.woff2`/`.ttf`).

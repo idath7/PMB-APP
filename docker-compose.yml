@@ -27,7 +27,14 @@ services:
       - sh
       - -c
       - >-
-        if [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_URL" = "redis://redis:6379" ]; then
+        if [ -z "$$REDIS_URL" ]; then
+          if [ -n "$$REDIS_PASSWORD" ]; then
+            REDIS_URL="redis://:$${REDIS_PASSWORD}@redis:6379";
+          else
+            REDIS_URL="redis://redis:6379";
+          fi;
+          export REDIS_URL;
+        elif [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_URL" = "redis://redis:6379" ]; then
           echo "ERROR: REDIS_PASSWORD diisi di .env tetapi REDIS_URL belum menyertakan password (isi REDIS_URL=redis://:<password>@redis:6379)." >&2;
           exit 1;
         fi;
@@ -40,7 +47,7 @@ services:
       SERVER_PORT: "${CONTAINER_PORT:-8080}"
       TRUSTED_PROXIES: "${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1}"
       DATABASE_URL: "${DATABASE_URL:-postgres://${POSTGRES_USER:-spmb}:${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di .env}@postgres:5432/${POSTGRES_DB:-spmb}}"
-      REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
+      REDIS_URL: "${REDIS_URL:-}"
     ports:
       # APP_PORT wajib ditetapkan sendiri di .env atau CLI (tanpa port default tetap).
       # Set APP_BIND_HOST=127.0.0.1 bila seluruh trafik lewat reverse proxy host (Nginx/Caddy).
@@ -73,7 +80,14 @@ services:
       - sh
       - -c
       - >-
-        if [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_URL" = "redis://redis:6379" ]; then
+        if [ -z "$$REDIS_URL" ]; then
+          if [ -n "$$REDIS_PASSWORD" ]; then
+            REDIS_URL="redis://:$${REDIS_PASSWORD}@redis:6379";
+          else
+            REDIS_URL="redis://redis:6379";
+          fi;
+          export REDIS_URL;
+        elif [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_URL" = "redis://redis:6379" ]; then
           echo "ERROR: REDIS_PASSWORD diisi di .env tetapi REDIS_URL belum menyertakan password (isi REDIS_URL=redis://:<password>@redis:6379)." >&2;
           exit 1;
         fi;
@@ -83,7 +97,7 @@ services:
     environment:
       APP_KEY: "${APP_KEY:?Atur APP_KEY acak kuat di .env}"
       DATABASE_URL: "${DATABASE_URL:-postgres://${POSTGRES_USER:-spmb}:${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di .env}@postgres:5432/${POSTGRES_DB:-spmb}}"
-      REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
+      REDIS_URL: "${REDIS_URL:-}"
       QUEUE_WORK_CONCURRENCY: "${QUEUE_WORK_CONCURRENCY:-1}"
       QUEUE_WORK_SLEEP: "${QUEUE_WORK_SLEEP:-3}"
     volumes:
@@ -114,7 +128,14 @@ services:
       - sh
       - -c
       - >-
-        if [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_URL" = "redis://redis:6379" ]; then
+        if [ -z "$$REDIS_URL" ]; then
+          if [ -n "$$REDIS_PASSWORD" ]; then
+            REDIS_URL="redis://:$${REDIS_PASSWORD}@redis:6379";
+          else
+            REDIS_URL="redis://redis:6379";
+          fi;
+          export REDIS_URL;
+        elif [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_URL" = "redis://redis:6379" ]; then
           echo "ERROR: REDIS_PASSWORD diisi di .env tetapi REDIS_URL belum menyertakan password (isi REDIS_URL=redis://:<password>@redis:6379)." >&2;
           exit 1;
         fi;
@@ -124,7 +145,7 @@ services:
     environment:
       APP_KEY: "${APP_KEY:?Atur APP_KEY acak kuat di .env}"
       DATABASE_URL: "${DATABASE_URL:-postgres://${POSTGRES_USER:-spmb}:${POSTGRES_PASSWORD:?Atur POSTGRES_PASSWORD di .env}@postgres:5432/${POSTGRES_DB:-spmb}}"
-      REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
+      REDIS_URL: "${REDIS_URL:-}"
     volumes:
       - "${SPMB_STORAGE_DIR:?Atur SPMB_STORAGE_DIR di .env}:/app/storage"
       - "${SPMB_BACKUPS_DIR:?Atur SPMB_BACKUPS_DIR di .env}:/app/storage/app/private/backups"

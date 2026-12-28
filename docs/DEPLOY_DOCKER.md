@@ -136,15 +136,14 @@ POSTGRES_EFFECTIVE_CACHE_SIZE=768MB
 # Rumus aman pool koneksi: (DB_MAX_CONNECTIONS x 3 container) < POSTGRES_MAX_CONNECTIONS
 DB_MAX_CONNECTIONS=20
 
-# Redis 8 — bila REDIS_PASSWORD diisi, REDIS_URL WAJIB menyertakan password!
+# Redis 8 — biarkan REDIS_URL kosong; docker-compose.yml otomatis memakai REDIS_PASSWORD bila diisi!
 REDIS_PASSWORD=<TEMPEL_REDIS_PASSWORD>
-REDIS_URL=redis://:<TEMPEL_REDIS_PASSWORD>@redis:6379
-# (Jika REDIS_PASSWORD dibiarkan kosong, kosongkan juga REDIS_URL=)
+REDIS_URL=
 ```
 
 > **Peringatan Penting:**
 > - **Jangan mengganti `APP_KEY`** setelah sistem berjalan di produksi karena dipakai untuk enkripsi token QR dan API key OpenWA. Bila perlu rotasi kunci, isi kunci lama di `APP_PREVIOUS_KEYS`.
-> - Jika `REDIS_PASSWORD` diisi tetapi `REDIS_URL` tidak menyertakan password, container `app`/`queue`/`scheduler` akan langsung berhenti (*fail-fast*) agar notifikasi real-time tidak diam-diam gagal terhubung.
+> - Jika `REDIS_PASSWORD` diisi dan `REDIS_URL` dikosongkan, `docker-compose.yml` otomatis merangkai `REDIS_URL` berautentikasi. Container hanya berhenti (*fail-fast*) bila Anda menulis `REDIS_URL=redis://redis:6379` secara manual tanpa menyertakan password.
 
 ---
 
