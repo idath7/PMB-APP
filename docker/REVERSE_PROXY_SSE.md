@@ -98,7 +98,7 @@ cp docker/.env.example .env
 # Wajib isi: APP_KEY, APP_PORT, POSTGRES_PASSWORD (SPMB_*_DIR otomatis default ke ./data/*)
 nano .env
 
-mkdir -p data/storage data/backups data/postgres data/redis && chown -R 1000:1000 data/storage data/backups
+mkdir -p data/storage data/backups data/postgres data/redis && chown -R "${SPMB_UID:-1000}:${SPMB_GID:-1000}" data/storage data/backups
 
 docker compose pull
 docker compose up -d
@@ -109,7 +109,7 @@ Optimasi manual PostgreSQL (`POSTGRES_*` + pool aplikasi `DB_MAX_CONNECTIONS`), 
 
 > **Hindari jebakan umum saat mengubah `.env`:**
 > - **Jangan** pakai `docker compose restart` untuk memuat perubahan `.env` — gunakan `docker compose up -d`.
-> - Mengaktifkan `REDIS_PASSWORD` tanpa mengisi `REDIS_URL=redis://:<password>@redis:6379` akan langsung dihentikan (*fail-fast*) saat container start agar tidak diam-diam turun ke polling.
+> - Bila `REDIS_PASSWORD` diisi dan `REDIS_URL` dikosongkan, `docker-compose.yml` otomatis menyertakan password Redis; container hanya berhenti (*fail-fast*) bila `REDIS_URL=redis://redis:6379` ditulis manual tanpa password.
 > - Mengubah `POSTGRES_DB`/`POSTGRES_USER`/`POSTGRES_PASSWORD` setelah `initdb` pertama **diabaikan** oleh image PostgreSQL; ubah lewat SQL `ALTER ROLE`.
 > - `OPENWA_BASE_URL` & `OPENWA_API_KEY` hanya fallback bila kolom di panel Admin → Pengaturan masih kosong.
 
