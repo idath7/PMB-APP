@@ -22,13 +22,54 @@ services:
           POSTGRES_DB: laravel
 
 steps:
+    - name: frontend-check
+      image: node:26-trixie-slim
+      environment:
+          NPM_CONFIG_CACHE: /woodpecker-cache/npm
+      when:
+          - event: [push, pull_request]
+            path:
+                include:
+                    - 'resources/**'
+                    - 'public/**'
+                    - 'package.json'
+                    - 'package-lock.json'
+                    - '.npmrc'
+                    - 'vite.config.ts'
+                    - 'tsconfig.json'
+                    - 'docker-compose.yml'
+                    - '.github/**'
+                    - '.woodpecker.yml'
+          - event: [tag]
+      commands:
+          - set -eu
+          - mkdir -p "$${NPM_CONFIG_CACHE}"
+          - npm ci
+          - npm run types:check
+          - npm run check
+          - npm run build
+
     - name: rust-check
       image: rust:1-slim-trixie
       environment:
           CARGO_TERM_COLOR: always
-          CARGO_INCREMENTAL: '0'
+          CARGO_INCREMENTAL: '1'
           CARGO_HOME: /woodpecker-cache/cargo
           DATABASE_URL: postgres://postgres:password@postgres:5432/laravel
+      when:
+          - event: [push, pull_request]
+            path:
+                include:
+                    - 'src/**'
+                    - 'database/**'
+                    - 'tests/**'
+                    - 'lang/**'
+                    - 'resources/views/**'
+                    - 'Cargo.toml'
+                    - 'Cargo.lock'
+                    - 'build.rs'
+                    - 'CHANGELOG.md'
+          - event: [tag]
       commands:
           - set -eu
           - export CARGO_TARGET_DIR="/woodpecker-cache/target/$${CI_REPO_NAME:-spmb}"
@@ -48,23 +89,8 @@ steps:
           - cargo clippy --all-targets -- -D warnings
           - cargo test
 
-    - name: frontend-check
-      image: node:26-trixie-slim
-      environment:
-          NPM_CONFIG_CACHE: /woodpecker-cache/npm
-      commands:
-          - set -eu
-          - mkdir -p "$${NPM_CONFIG_CACHE}"
-          - npm ci
-          - npm run types:check
-          - npm run check
-          - npm run build
-
     - name: publish-ghcr
       image: docker:cli
-      depends_on:
-          - rust-check
-          - frontend-check
       volumes:
           - /var/run/docker.sock:/var/run/docker.sock
       environment:
@@ -82,7 +108,7 @@ steps:
           - git config --global --add safe.directory "$(pwd)"
           - |
               if [ -z "$${GHCR_USERNAME:-}" ] || [ -z "$${GHCR_TOKEN:-}" ]; then
-                echo "ERROR: Secret 'ghcr_username' dan 'ghcr_token' (PAT write:packages) wajib diisi di Woodpecker UI -> Settings -> Secrets." >&2
+                echo "ERROR: Secret 'ghcr_username' dan 'ghcr_token' (PAT Classic dengan scope write:packages + read:packages + repo) wajib diisi di Woodpecker UI -> Settings -> Secrets." >&2
                 exit 1
               fi
           - |
