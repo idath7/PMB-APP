@@ -1,9 +1,10 @@
 use app::actions::rbac;
 use app::models::{
-    AcademicYear, AdmissionTrack, AdmissionWave, AuditLog, Major, TrackDocumentRequirement, TrackMajorQuota,
-    TrackScoringComponent, User,
+    AcademicYear, AdmissionTrack, AdmissionWave, AuditLog, Major, SchoolSetting, TrackDocumentRequirement,
+    TrackMajorQuota, TrackScoringComponent, User,
 };
 use app::seeders;
+use laravel::model::update;
 use laravel::numeric::Decimal;
 use laravel::testing::prelude::*;
 
@@ -210,6 +211,149 @@ async fn admin_spmb_can_manage_academic_years_waves_majors_tracks_and_quota_matr
 
     // Verify audit logs recorded
     assert!(AuditLog::query().count().await? >= 6);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn flexible_wave_allows_empty_optional_schedules_and_enforces_payment_module_guard(
+    app: Application,
+) -> laravel::Result<()> {
+    app.seed(seeders::rbac).await;
+    let admin = User::factory().admin().create().await?;
+    rbac::assign_role_by_slug(admin.id, "admin_spmb", None).await?;
+
+    // Academic page exposes adaptive module flags for wave form
+    app.get("/admin/academic")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Admin/Academic/Index")
+        .equals("paymentModuleEnabled", false)
+        .has("announcementFeatureEnabled");
+
+    app.post("/admin/academic-years")
+        .acting_as(&admin)
+        .json(json!({
+            "name": "2029/2030",
+            "is_active": true
+        }))
+        .await
+        .assert_redirect_to("/admin/academic");
+
+    let year = AcademicYear::query()
+        .filter(AcademicYear::name.eq("2029/2030"))
+        .first_or_fail()
+        .await?;
+
+    // Create wave with ONLY registration start/end dates; payment flags ignored while payment module is off
+    app.post("/admin/waves")
+        .acting_as(&admin)
+        .json(json!({
+            "academic_year_id": year.id,
+            "code": "GEL-FLEX",
+            "name": "Gelombang Fleksibel",
+            "registration_start_date": "2029-01-10",
+            "registration_end_date": "2029-05-30",
+            "announcement_date": null,
+            "reregistration_start_date": null,
+            "reregistration_end_date": null,
+            "is_paid_registration": true,
+            "registration_fee": "150000.00",
+            "is_paid_reregistration": true,
+            "reregistration_fee": "500000.00",
+            "status": "open"
+        }))
+        .await
+        .assert_redirect_to("/admin/academic");
+
+    let zero: Decimal = "0.00".parse()?;
+    let wave = AdmissionWave::query()
+        .filter(AdmissionWave::code.eq("GEL-FLEX"))
+        .first_or_fail()
+        .await?;
+    assert!(wave.announcement_date.is_none());
+    assert!(wave.reregistration_start_date.is_none());
+    assert!(wave.reregistration_end_date.is_none());
+    assert!(!wave.is_paid_registration);
+    assert!(!wave.is_paid_reregistration);
+    assert_eq!(wave.registration_fee, zero);
+    assert_eq!(wave.reregistration_fee, zero);
+
+    // Reject invalid reregistration range (end < start)
+    app.put(format!("/admin/waves/{}", wave.id))
+        .acting_as(&admin)
+        .json(json!({
+            "academic_year_id": year.id,
+            "code": "GEL-FLEX",
+            "name": "Gelombang Fleksibel",
+            "registration_start_date": "2029-01-10",
+            "registration_end_date": "2029-05-30",
+            "reregistration_start_date": "2029-06-20",
+            "reregistration_end_date": "2029-06-10",
+            "status": "open"
+        }))
+        .await
+        .assert_invalid(&["reregistration_end_date"]);
+
+    // Enable payment module and verify paid fee is saved and optional dates can be set then cleared
+    let mut school = SchoolSetting::current().await?;
+    update!(school {
+        payment_module_enabled: true
+    })
+    .await?;
+
+    app.put(format!("/admin/waves/{}", wave.id))
+        .acting_as(&admin)
+        .json(json!({
+            "academic_year_id": year.id,
+            "code": "GEL-FLEX",
+            "name": "Gelombang Fleksibel",
+            "registration_start_date": "2029-01-10",
+            "registration_end_date": "2029-05-30",
+            "announcement_date": "2029-06-05",
+            "reregistration_start_date": "2029-06-06",
+            "reregistration_end_date": "2029-06-15",
+            "is_paid_registration": true,
+            "registration_fee": "150000.00",
+            "is_paid_reregistration": false,
+            "status": "open"
+        }))
+        .await
+        .assert_redirect_to("/admin/academic");
+
+    let updated = AdmissionWave::find_or_fail(wave.id).await?;
+    assert!(updated.announcement_date.is_some());
+    assert!(updated.reregistration_start_date.is_some());
+    assert!(updated.reregistration_end_date.is_some());
+    assert!(updated.is_paid_registration);
+    assert_eq!(updated.registration_fee, "150000.00".parse::<Decimal>()?);
+
+    // Clearing optional schedules back to null succeeds cleanly
+    app.put(format!("/admin/waves/{}", wave.id))
+        .acting_as(&admin)
+        .json(json!({
+            "academic_year_id": year.id,
+            "code": "GEL-FLEX",
+            "name": "Gelombang Fleksibel",
+            "registration_start_date": "2029-01-10",
+            "registration_end_date": "2029-05-30",
+            "announcement_date": null,
+            "reregistration_start_date": null,
+            "reregistration_end_date": null,
+            "is_paid_registration": false,
+            "status": "open"
+        }))
+        .await
+        .assert_redirect_to("/admin/academic");
+
+    let cleared = AdmissionWave::find_or_fail(wave.id).await?;
+    assert!(cleared.announcement_date.is_none());
+    assert!(cleared.reregistration_start_date.is_none());
+    assert!(cleared.reregistration_end_date.is_none());
+    assert!(!cleared.is_paid_registration);
+    assert_eq!(cleared.registration_fee, zero);
 
     Ok(())
 }

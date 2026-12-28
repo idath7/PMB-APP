@@ -460,11 +460,13 @@ export function PortalHeroSlider({
                                         <div className="grid grid-cols-2 gap-2.5">
                                             <div className="rounded-xl border border-white/12 bg-black/15 px-3 py-2.5">
                                                 <div className="text-[10.5px] font-semibold text-white/65 uppercase">
-                                                    {announcementEnabled ? 'Pengumuman' : 'Status Pendaftaran'}
+                                                    {announcementEnabled && openWave.announcement_date
+                                                        ? 'Pengumuman'
+                                                        : 'Status Pendaftaran'}
                                                 </div>
                                                 <div className="mt-0.5 text-[12.5px] font-bold text-white">
-                                                    {announcementEnabled
-                                                        ? formatDateLong(openWave.announcement_date, 'Menyusul')
+                                                    {announcementEnabled && openWave.announcement_date
+                                                        ? formatDateLong(openWave.announcement_date)
                                                         : openWave.status === 'open'
                                                           ? 'Dibuka Online'
                                                           : openWave.status === 'closed'

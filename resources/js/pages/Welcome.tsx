@@ -237,6 +237,7 @@ export default function Welcome({
     // Privacy rule: only applicants get a portal button; admin panel is strictly private.
     const isApplicant = auth.user?.user_type === 'applicant';
     const isAnnouncementEnabled = announcementEnabled ?? portalChrome.announcement_feature_enabled ?? true;
+    const reregistrationEnabled = school.admission_config?.reregistration_module_enabled ?? true;
 
     const showQuotaCapacity = portalContent.show_quota_capacity;
     const isColorfulStats = portalContent.stats_card_style !== 'solid';
@@ -726,34 +727,32 @@ export default function Welcome({
                                                 </dd>
                                             </div>
 
-                                            <div className="rounded-xl border border-[var(--border-default)]/70 bg-[var(--surface-canvas)] p-3.5">
-                                                <dt className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
-                                                    {isAnnouncementEnabled ? 'Pengumuman Hasil' : 'Status Gelombang'}
-                                                </dt>
-                                                <dd className="mt-1 mb-0 font-bold text-[var(--text-heading)]">
-                                                    {isAnnouncementEnabled
-                                                        ? formatDateLong(wave.announcement_date, 'Menyusul')
-                                                        : isOpen
-                                                          ? 'Pendaftaran Dibuka'
-                                                          : wave.status === 'closed'
-                                                            ? 'Pendaftaran Ditutup'
-                                                            : 'Segera Dibuka'}
-                                                </dd>
-                                            </div>
+                                            {isAnnouncementEnabled && wave.announcement_date && (
+                                                <div className="rounded-xl border border-[var(--border-default)]/70 bg-[var(--surface-canvas)] p-3.5">
+                                                    <dt className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
+                                                        Pengumuman Hasil
+                                                    </dt>
+                                                    <dd className="mt-1 mb-0 font-bold text-[var(--text-heading)]">
+                                                        {formatDateLong(wave.announcement_date)}
+                                                    </dd>
+                                                </div>
+                                            )}
 
-                                            <div className="rounded-xl border border-[var(--border-default)]/70 bg-[var(--surface-canvas)] p-3.5">
-                                                <dt className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
-                                                    Daftar Ulang
-                                                </dt>
-                                                <dd className="mt-1 mb-0 font-bold text-[var(--text-heading)]">
-                                                    {formatDateRange(
-                                                        wave.reregistration_start_date,
-                                                        wave.reregistration_end_date,
-                                                        true,
-                                                        'Menyusul',
-                                                    )}
-                                                </dd>
-                                            </div>
+                                            {reregistrationEnabled &&
+                                                (wave.reregistration_start_date || wave.reregistration_end_date) && (
+                                                    <div className="rounded-xl border border-[var(--border-default)]/70 bg-[var(--surface-canvas)] p-3.5">
+                                                        <dt className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
+                                                            Daftar Ulang
+                                                        </dt>
+                                                        <dd className="mt-1 mb-0 font-bold text-[var(--text-heading)]">
+                                                            {formatDateRange(
+                                                                wave.reregistration_start_date,
+                                                                wave.reregistration_end_date,
+                                                                true,
+                                                            )}
+                                                        </dd>
+                                                    </div>
+                                                )}
 
                                             <div className="rounded-xl border border-[var(--border-default)]/70 bg-[var(--surface-canvas)] p-3.5">
                                                 <dt className="text-[11px] font-bold text-[var(--text-muted)] uppercase">

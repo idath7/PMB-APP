@@ -2,6 +2,20 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.30.1] - 2026-12-29
+
+### Diubah
+- **Form & Tabel Gelombang Pendaftaran Lebih Fleksibel (`Tahun Ajaran & Gelombang SPMB`):**
+  - Input **Tanggal Pengumuman** serta **Mulai/Selesai Daftar Ulang** tidak lagi ditampilkan paksa pada modal Tambah/Edit Gelombang — kini tersembunyi di balik saklar opsional (**nonaktif secara default**) dan mengikuti status saklar modul terkait di Pengaturan Alur & Portal.
+  - Bagian **Biaya Pendaftaran & Daftar Ulang** di modal Gelombang otomatis disembunyikan saat **Modul Pembayaran** nonaktif (mode Gratis Rp 0), serta dilindungi validasi sisi server agar status berbayar tidak tersimpan ketika modul pembayaran mati.
+  - Kolom **Pengumuman** dan **Biaya** pada tabel Gelombang otomatis menyesuaikan data & modul aktif, dilengkapi tampilan kosong yang jelas saat Tahun Ajaran atau Gelombang belum dibuat.
+  - Pada halaman Portal Publik dan sinkronisasi Linimasa, kartu **Pengumuman Hasil** dan **Daftar Ulang** otomatis disembunyikan bila modul nonaktif atau tanggal belum ditetapkan, sehingga tidak lagi memunculkan label kaku *"Menyusul"*.
+
+### Diperbaiki
+- **Validasi Rentang Tanggal Daftar Ulang & Keterbacaan Input Tanggal:**
+  - Menambahkan validasi server agar **Selesai Daftar Ulang** tidak boleh mendahului **Mulai Daftar Ulang** ketika keduanya diisi.
+  - Tata letak **Tgl Buka Daftar** & **Tgl Tutup Daftar** kini memakai 2 kolom lapang dengan tanggal bawaan dinamis sehingga placeholder kalender tidak lagi terpotong di desktop maupun layar ponsel.
+
 ## [1.30.0] - 2026-12-28
 
 ### Ditambahkan

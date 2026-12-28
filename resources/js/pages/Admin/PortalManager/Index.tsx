@@ -500,6 +500,8 @@ export default function PortalManagerIndex({
     function handleSyncTimelineFromWaves() {
         const activeWave = waves.find((w) => w.status === 'open') ?? waves[0];
         if (!activeWave) return;
+        const selectionEnabled = school.admission_config?.selection_module_enabled ?? false;
+        const reregistrationEnabled = school.admission_config?.reregistration_module_enabled ?? true;
         const synced: PortalTimelineItem[] = [
             {
                 date_label: formatDateRange(activeWave.registration_start_date, activeWave.registration_end_date, true),
@@ -511,15 +513,17 @@ export default function PortalManagerIndex({
             },
             {
                 date_label: 'Selama Periode Pendaftaran',
-                title: 'Verifikasi Berkas & Penilaian',
-                description: 'Panitia memeriksa kelengkapan berkas serta memproses penilaian seleksi secara objektif.',
+                title: selectionEnabled ? 'Verifikasi Berkas & Penilaian' : 'Verifikasi Berkas & Penerimaan',
+                description: selectionEnabled
+                    ? 'Panitia memeriksa kelengkapan berkas serta memproses penilaian seleksi secara objektif.'
+                    : 'Panitia memeriksa kelengkapan berkas dan menerbitkan keputusan penerimaan secara berkala.',
                 status: 'upcoming',
                 icon: 'clipboard-check',
             },
-            ...(form.data.announcement_feature_enabled
+            ...(form.data.announcement_feature_enabled && (selectionEnabled || activeWave.announcement_date)
                 ? [
                       {
-                          date_label: formatDateLong(activeWave.announcement_date, 'Menyusul'),
+                          date_label: formatDateLong(activeWave.announcement_date, 'Sesuai Pengumuman Panitia'),
                           title: 'Pengumuman Hasil Seleksi',
                           description:
                               'Cek hasil kelulusan secara langsung melalui menu Cek Pengumuman atau Portal Pendaftar.',
@@ -528,18 +532,23 @@ export default function PortalManagerIndex({
                       },
                   ]
                 : []),
-            {
-                date_label: formatDateRange(
-                    activeWave.reregistration_start_date,
-                    activeWave.reregistration_end_date,
-                    true,
-                    'Menyusul',
-                ),
-                title: 'Daftar Ulang Murid Baru',
-                description: 'Konfirmasi penerimaan dan penyerahan berkas administrasi bagi calon murid yang lolos.',
-                status: 'upcoming',
-                icon: 'check-circle',
-            },
+            ...(reregistrationEnabled
+                ? [
+                      {
+                          date_label: formatDateRange(
+                              activeWave.reregistration_start_date,
+                              activeWave.reregistration_end_date,
+                              true,
+                              'Setelah Dinyatakan Diterima',
+                          ),
+                          title: 'Daftar Ulang Murid Baru',
+                          description:
+                              'Konfirmasi penerimaan dan penyerahan berkas administrasi bagi calon murid yang lolos.',
+                          status: 'upcoming',
+                          icon: 'check-circle',
+                      },
+                  ]
+                : []),
         ];
         form.setData('timeline_items', synced);
     }

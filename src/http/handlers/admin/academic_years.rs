@@ -7,7 +7,7 @@ use laravel::validation::{ValidRequest, invalid};
 use serde_json::json;
 
 use crate::actions::rbac;
-use crate::models::{AcademicYear, AdmissionWave, SchoolSetting, User};
+use crate::models::{AcademicYear, AdmissionWave, PortalContent, SchoolSetting, User};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -21,19 +21,18 @@ pub struct AcademicYearInput {
 }
 
 pub async fn index() -> laravel::Result<Page> {
-    let academic_years = AcademicYear::query()
-        .order_by(AcademicYear::is_active.desc())
-        .order_by(AcademicYear::id.desc())
-        .get()
-        .await?;
-
-    let waves = AdmissionWave::query()
-        .order_by(AdmissionWave::academic_year_id.desc())
-        .order_by(AdmissionWave::registration_start_date.asc())
-        .get()
-        .await?;
-
-    let school = SchoolSetting::current().await?;
+    let (academic_years, waves, school, portal_content) = tokio::try_join!(
+        AcademicYear::query()
+            .order_by(AcademicYear::is_active.desc())
+            .order_by(AcademicYear::id.desc())
+            .get(),
+        AdmissionWave::query()
+            .order_by(AdmissionWave::academic_year_id.desc())
+            .order_by(AdmissionWave::registration_start_date.asc())
+            .get(),
+        SchoolSetting::current(),
+        PortalContent::current(),
+    )?;
 
     Ok(inertia::render(
         "Admin/Academic/Index",
@@ -41,6 +40,7 @@ pub async fn index() -> laravel::Result<Page> {
             academicYears => academic_years,
             waves => waves,
             paymentModuleEnabled => school.payment_module_enabled,
+            announcementFeatureEnabled => portal_content.announcement_feature_enabled,
         },
     ))
 }

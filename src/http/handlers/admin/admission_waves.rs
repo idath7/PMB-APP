@@ -9,7 +9,7 @@ use serde_json::json;
 
 use crate::actions::rbac;
 use crate::http::handlers::admin::academic_years;
-use crate::models::{AdmissionWave, User};
+use crate::models::{AdmissionWave, SchoolSetting, User};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -44,6 +44,11 @@ pub async fn store(
     if form.registration_end_date < form.registration_start_date {
         invalid!(registration_end_date => "Tanggal tutup pendaftaran tidak boleh sebelum tanggal buka.");
     }
+    if let (Some(start), Some(end)) = (form.reregistration_start_date, form.reregistration_end_date)
+        && end < start
+    {
+        invalid!(reregistration_end_date => "Tanggal selesai daftar ulang tidak boleh sebelum tanggal mulai.");
+    }
 
     let duplicate = AdmissionWave::query()
         .filter(AdmissionWave::academic_year_id.eq(form.academic_year_id) & AdmissionWave::code.eq(&form.code))
@@ -53,14 +58,25 @@ pub async fn store(
         invalid!(code => "Kode gelombang sudah ada pada tahun ajaran ini.");
     }
 
+    let school = SchoolSetting::current().await?;
     let zero: Decimal = "0.00".parse()?;
-    let reg_fee = if form.is_paid_registration {
-        form.registration_fee.unwrap_or_else(|| zero.clone())
+    let is_paid_reg = school.payment_module_enabled && form.is_paid_registration;
+    let is_paid_rereg = school.payment_module_enabled && form.is_paid_reregistration;
+    let reg_fee = if is_paid_reg {
+        let fee = form.registration_fee.unwrap_or_else(|| zero.clone());
+        if fee < zero {
+            invalid!(registration_fee => "Biaya pendaftaran tidak boleh negatif.");
+        }
+        fee
     } else {
         zero.clone()
     };
-    let rereg_fee = if form.is_paid_reregistration {
-        form.reregistration_fee.unwrap_or_else(|| zero.clone())
+    let rereg_fee = if is_paid_rereg {
+        let fee = form.reregistration_fee.unwrap_or_else(|| zero.clone());
+        if fee < zero {
+            invalid!(reregistration_fee => "Biaya daftar ulang tidak boleh negatif.");
+        }
+        fee
     } else {
         zero
     };
@@ -76,9 +92,9 @@ pub async fn store(
         announcement_date: form.announcement_date,
         reregistration_start_date: form.reregistration_start_date,
         reregistration_end_date: form.reregistration_end_date,
-        is_paid_registration: form.is_paid_registration,
+        is_paid_registration: is_paid_reg,
         registration_fee: reg_fee,
-        is_paid_reregistration: form.is_paid_reregistration,
+        is_paid_reregistration: is_paid_rereg,
         reregistration_fee: rereg_fee,
         status,
     })
@@ -115,6 +131,11 @@ pub async fn update(
     if form.registration_end_date < form.registration_start_date {
         invalid!(registration_end_date => "Tanggal tutup pendaftaran tidak boleh sebelum tanggal buka.");
     }
+    if let (Some(start), Some(end)) = (form.reregistration_start_date, form.reregistration_end_date)
+        && end < start
+    {
+        invalid!(reregistration_end_date => "Tanggal selesai daftar ulang tidak boleh sebelum tanggal mulai.");
+    }
 
     let duplicate = AdmissionWave::query()
         .filter(
@@ -128,14 +149,25 @@ pub async fn update(
         invalid!(code => "Kode gelombang sudah digunakan pada tahun ajaran ini.");
     }
 
+    let school = SchoolSetting::current().await?;
     let zero: Decimal = "0.00".parse()?;
-    let reg_fee = if form.is_paid_registration {
-        form.registration_fee.unwrap_or_else(|| zero.clone())
+    let is_paid_reg = school.payment_module_enabled && form.is_paid_registration;
+    let is_paid_rereg = school.payment_module_enabled && form.is_paid_reregistration;
+    let reg_fee = if is_paid_reg {
+        let fee = form.registration_fee.unwrap_or_else(|| zero.clone());
+        if fee < zero {
+            invalid!(registration_fee => "Biaya pendaftaran tidak boleh negatif.");
+        }
+        fee
     } else {
         zero.clone()
     };
-    let rereg_fee = if form.is_paid_reregistration {
-        form.reregistration_fee.unwrap_or_else(|| zero.clone())
+    let rereg_fee = if is_paid_rereg {
+        let fee = form.reregistration_fee.unwrap_or_else(|| zero.clone());
+        if fee < zero {
+            invalid!(reregistration_fee => "Biaya daftar ulang tidak boleh negatif.");
+        }
+        fee
     } else {
         zero
     };
@@ -156,9 +188,9 @@ pub async fn update(
         announcement_date: form.announcement_date,
         reregistration_start_date: form.reregistration_start_date,
         reregistration_end_date: form.reregistration_end_date,
-        is_paid_registration: form.is_paid_registration,
+        is_paid_registration: is_paid_reg,
         registration_fee: reg_fee,
-        is_paid_reregistration: form.is_paid_reregistration,
+        is_paid_reregistration: is_paid_rereg,
         reregistration_fee: rereg_fee,
         status,
     })
