@@ -390,5 +390,26 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
     let lang_json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string("lang/id.json")?)?;
     assert!(lang_json.is_object());
 
+    // 4. Verify production TrustHosts resolution prevents 400 Bad Request on IP/multi-domain & /up healthcheck
+    assert_eq!(
+        app::resolve_trusted_hosts(None, Some("http://localhost")),
+        vec!["*".to_owned()]
+    );
+    assert_eq!(app::resolve_trusted_hosts(None, Some("")), vec!["*".to_owned()]);
+    assert_eq!(
+        app::resolve_trusted_hosts(None, Some("https://spmb.sekolah.sch.id")),
+        vec![
+            "spmb.sekolah.sch.id".to_owned(),
+            "*.spmb.sekolah.sch.id".to_owned(),
+            "localhost".to_owned(),
+            "127.0.0.1".to_owned(),
+            "[::1]".to_owned(),
+        ]
+    );
+    assert_eq!(
+        app::resolve_trusted_hosts(Some("spmb-a.example, *.spmb-b.example"), Some("http://localhost")),
+        vec!["spmb-a.example".to_owned(), "*.spmb-b.example".to_owned()]
+    );
+
     Ok(())
 }

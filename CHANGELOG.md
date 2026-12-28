@@ -2,6 +2,14 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.29.1] - 2026-12-28
+
+### Diperbaiki
+- **Perbaikan `400 Bad Request` saat Akses via IP Server / Multi-Domain di Produksi:**
+  - Sebelumnya, proteksi bawaan `TrustHosts` di mode produksi menolak semua host selain `APP_URL` sehingga akses lewat IP server (`http://<IP>:<PORT>`), `127.0.0.1:<PORT>`, atau domain tambahan menghasilkan `400 Bad Request` pada `/` dan `/favicon.ico`.
+  - Sekarang ketika `APP_URL` diset `http://localhost` (atau kosong), seluruh domain/IP yang sah otomatis diizinkan untuk mendukung akses fleksibel & multi-domain; ketika `APP_URL` dikunci ke satu domain, domain tersebut, subdomainnya, dan `localhost`/`127.0.0.1` (healthcheck `/up`) tetap lolos.
+  - Menambahkan pengaturan opsional `TRUSTED_HOSTS` di `.env` bagi pengelola server yang ingin membatasi daftar domain secara ketat.
+
 ## [1.29.0] - 2026-12-28
 
 ### Ditambahkan
