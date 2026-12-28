@@ -191,24 +191,28 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
         build_override.contains("context: .") && build_override.contains("dockerfile: docker/Dockerfile"),
         "docker/docker-compose.build.yml must provide optional source build override from context '.'"
     );
-    let publish_yml = std::fs::read_to_string(".github/workflows/docker-publish.yml")?;
+    let ci_yml = std::fs::read_to_string(".github/workflows/ci.yml")?;
     assert!(
-        publish_yml.contains("packages: write")
-            && publish_yml.contains("platforms: linux/amd64")
-            && publish_yml.contains("docker/build-push-action@v7")
-            && publish_yml.contains("ghcr.io/"),
-        ".github/workflows/docker-publish.yml must build and push linux/amd64 image to GHCR"
+        !std::path::Path::new(".github/workflows/docker-publish.yml").exists(),
+        "CI and GHCR publish must stay unified in a single .github/workflows/ci.yml pipeline"
+    );
+    assert!(
+        ci_yml.contains("postgres:19-alpine")
+            && ci_yml.contains("node-version: 26")
+            && ci_yml.contains("publish-docker:")
+            && ci_yml.contains("needs: [changes, rust, frontend]")
+            && ci_yml.contains("packages: write")
+            && ci_yml.contains("platforms: linux/amd64")
+            && ci_yml.contains("docker/build-push-action@v7")
+            && ci_yml.contains("ghcr.io/")
+            && ci_yml.contains("cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}"),
+        ".github/workflows/ci.yml must run unified PostgreSQL 19, Node 26, and test-gated GHCR publish"
     );
     assert!(
         compose.contains("postgres:19-alpine")
             && compose.contains("redis:8-alpine")
             && !compose.contains("redis:7-alpine"),
         "docker-compose.yml must use up-to-date postgres:19-alpine and redis:8-alpine"
-    );
-    let ci_yml = std::fs::read_to_string(".github/workflows/ci.yml")?;
-    assert!(
-        ci_yml.contains("postgres:19-alpine") && ci_yml.contains("node-version: 26"),
-        ".github/workflows/ci.yml must stay aligned with PostgreSQL 19 and Node.js 26 Active LTS"
     );
     assert!(
         std::path::Path::new("docker/.env.example").exists(),
@@ -378,15 +382,6 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
             .lines()
             .any(|l| matches!(l.trim(), "CHANGELOG.md" | "lang" | "lang/")),
         ".dockerignore must not exclude CHANGELOG.md or lang/"
-    );
-
-    let docker_publish_yml = std::fs::read_to_string(".github/workflows/docker-publish.yml")?;
-    assert!(
-        docker_publish_yml.contains("paths:")
-            && docker_publish_yml.contains("'src/**'")
-            && docker_publish_yml.contains("'docker/Dockerfile'")
-            && docker_publish_yml.contains("cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}"),
-        "docker-publish.yml must filter image-relevant paths and cancel stale main builds"
     );
 
     // 3. Verify lang/id.json parses cleanly as JSON object

@@ -4,7 +4,7 @@ Panduan end-to-end untuk menjalankan **Portal Web SPMB** di server **Linux Docke
 
 Arsitektur produksi:
 - **Zero-Clone (Pre-Built Image GHCR):** server hanya menyimpan **`docker-compose.yml`**, **`.env`**, dan opsional **`update.sh`** — tidak ada `src/`, `resources/`, `tests/`, `node_modules/`, maupun skrip Windows di server produksi.
-- **100% Aset Offline di Dalam Image:** bundle frontend, font lokal, bahasa Indonesia, dan binary Rust sudah dibundel otomatis oleh GitHub Actions (`.github/workflows/docker-publish.yml`, platform `linux/amd64`).
+- **100% Aset Offline di Dalam Image:** bundle frontend, font lokal, bahasa Indonesia, dan binary Rust sudah dibundel otomatis oleh GitHub Actions (`.github/workflows/ci.yml`, platform `linux/amd64`, hanya dipublikasikan setelah seluruh tes lulus).
 - **Base Image Up-to-Date & Active LTS:** `node:26-trixie-slim`, `rust:1-slim-trixie`, `debian:trixie-slim` + `libssl3t64`, `postgres:19-alpine`, `redis:8-alpine`.
 - **Standar Lokasi `.env` Root:** `docker-compose.yml` dan `.env` berada sebaris di folder aplikasi mana saja pilihan Anda (tidak terikat ke path tertentu).
 - **Isolasi Port Anti-Konflik:** `postgres` & `redis` terkunci di jaringan internal `data: internal: true` tanpa port host; hanya container `app` yang membuka 1 port bebas `APP_PORT`.
