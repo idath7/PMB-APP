@@ -1,0 +1,32 @@
+# ==============================================================================
+# Override Opsional: Build Image Lokal dari Source Code (bukan untuk server
+# produksi zero-clone yang menarik image siap pakai dari GHCR).
+#
+# Pemakaian bila ingin build sendiri dari repositori source lengkap:
+#   docker compose -f docker-compose.yml -f docker/docker-compose.build.yml up -d --build
+# ==============================================================================
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        SPMB_UID: ${SPMB_UID:-1000}
+        SPMB_GID: ${SPMB_GID:-1000}
+
+  queue:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        SPMB_UID: ${SPMB_UID:-1000}
+        SPMB_GID: ${SPMB_GID:-1000}
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        SPMB_UID: ${SPMB_UID:-1000}
+        SPMB_GID: ${SPMB_GID:-1000}

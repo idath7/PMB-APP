@@ -6,7 +6,7 @@ Dirancang khusus untuk kebutuhan sekolah & madrasah dengan fokus pada **aset 100
 
 ---
 
-## Fitur Utama (`v1.26.2`)
+## Fitur Utama (`v1.27.0`)
 
 - **Portal Publik & CMS Dinamis (`/`)**
   - Hero slider, banner informasi, alur & periode pendaftaran, program unggulan, linimasa tahapan, FAQ, widget bantuan WhatsApp, dan kustomisasi tipografi (8 font web lokal + unggah font kustom `.woff2`/`.ttf`).
@@ -79,15 +79,18 @@ Di Windows (FlyEnv), tersedia launcher siap pakai:
 
 ---
 
-## Deploy Produksi Linux Docker
+## Deploy Produksi Linux Docker (Zero-Clone)
 
-`docker-compose.yml` dan file aktif **`.env`** berada di **lokasi standar folder root proyek** (template siap produksi disalin dari **`docker/.env.example`**):
+Server produksi **tidak perlu `git clone`** seluruh source code web. GitHub Actions (`.github/workflows/docker-publish.yml`) otomatis mem-build dan mempublikasikan image `linux/amd64` siap pakai ke **`ghcr.io/idath7/pmb-app`**. Di server cukup letakkan **`docker-compose.yml`**, **`.env`**, dan opsional **`update.sh`**:
 - **Hanya container `app`** yang membuka 1 port bebas ke host (**`APP_PORT`** wajib ditentukan sendiri — tanpa port default tetap).
 - **`postgres` & `redis` terisolasi penuh** pada jaringan internal `data: internal: true` (tanpa port host, anti konflik `5432`/`6379`).
 - Data persisten dipetakan dinamis ke folder host Linux melalui `SPMB_STORAGE_DIR`, `SPMB_PG_DATA_DIR` (mount resmi PG 18/19+ `/var/lib/postgresql`), `SPMB_REDIS_DATA_DIR`, dan `SPMB_BACKUPS_DIR`.
 
 ```bash
-cp docker/.env.example .env
+mkdir -p /opt/spmb && cd /opt/spmb
+curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/docker-compose.yml -o docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/docker/.env.example -o .env
+curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/update.sh -o update.sh && chmod +x update.sh
 # Wajib isi: APP_KEY, APP_PORT, POSTGRES_PASSWORD, dan keempat SPMB_*_DIR (path absolut Linux)
 nano .env
 
@@ -96,14 +99,17 @@ mkdir -p "$SPMB_STORAGE_DIR" "$SPMB_PG_DATA_DIR" "$SPMB_REDIS_DATA_DIR" "$SPMB_B
 chown -R "${SPMB_UID:-1000}:${SPMB_GID:-1000}" "$SPMB_STORAGE_DIR" "$SPMB_BACKUPS_DIR"
 
 docker compose config
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 docker compose exec app spmb migrate --force
 docker compose exec app spmb db:seed --force
 ```
 
-### Terminal Updater Interaktif (Smart Update, Hanya Pull, Backup & Rollback)
-- **Server Produksi Linux Docker:** jalankan `./update.sh` (menu interaktif) atau langsung `./update.sh --smart`, `./update.sh --pull-only`, `./update.sh --apply-env`, `./update.sh --backup`, `./update.sh --rollback`, `./update.sh --status`. Saat Smart Update mendeteksi migrasi baru, backup PostgreSQL `.sql.gz` dibuat otomatis ke `$SPMB_BACKUPS_DIR` sebelum `migrate --force`.
+### Terminal Updater Interaktif (Tanpa Git di Server Produksi)
+- **Server Produksi Linux Docker:** jalankan `./update.sh` (menu interaktif) atau langsung `./update.sh --smart`, `./update.sh --pull-only`, `./update.sh --apply-env`, `./update.sh --pin-tag 1.27.0`, `./update.sh --backup`, `./update.sh --rollback`, `./update.sh --status`. Smart Update otomatis membuat backup PostgreSQL `.sql.gz` ke `$SPMB_BACKUPS_DIR` saat image berubah sebelum `migrate --force`.
 - **Windows Lokal / FlyEnv:** jalankan `.\update-local.ps1` atau double-click `update-local.bat` (mendukung `-Smart`, `-PullOnly`, `-Rebuild`, `-MigrateOnly`, `-Status`).
+
+*(Build manual dari source tetap tersedia secara opsional lewat `docker compose -f docker-compose.yml -f docker/docker-compose.build.yml up -d --build`.)*
 
 Panduan lengkap deploy langkah demi langkah tersedia di [`docs/DEPLOY_DOCKER.md`](docs/DEPLOY_DOCKER.md). Panduan reverse proxy **Nginx**, **Nginx Proxy Manager (NPM)**, **Caddy**, SSE real-time, serta integrasi API ekosistem mandiri tersedia di [`docker/REVERSE_PROXY_SSE.md`](docker/REVERSE_PROXY_SSE.md).
 

@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Portal Web SPMB — Terminal Updater Interaktif (Linux Docker Production)
+# Portal Web SPMB — Terminal Updater Interaktif (Zero-Clone Linux Docker)
+# Tidak memerlukan `git clone` atau source code di server produksi!
+# Cukup berada bersama `docker-compose.yml` dan `.env` (mis. di /opt/spmb).
+#
 # Pemakaian:
 #   ./update.sh                  # Menu interaktif lengkap
-#   ./update.sh --smart          # Smart Update (otomatis & cerdas)
-#   ./update.sh --pull-only      # Hanya git pull --ff-only
-#   ./update.sh --apply-env      # Terapkan perubahan .env (up -d)
-#   ./update.sh --rebuild        # Full rebuild & migrate
-#   ./update.sh --backup         # Backup database ke SPMB_BACKUPS_DIR
-#   ./update.sh --rollback       # Rollback aman ke commit sebelumnya
-#   ./update.sh --status         # Cek status Git, versi & container Docker
+#   ./update.sh --smart          # Smart Update (pull + auto-backup DB + up -d + migrate)
+#   ./update.sh --pull-only      # Hanya unduh image terbaru (tanpa sentuh container)
+#   ./update.sh --apply-env      # Terapkan perubahan .env (up -d tanpa pull)
+#   ./update.sh --pin-tag TAG    # Pindah/pin ke versi image tertentu (mis. 1.27.0)
+#   ./update.sh --backup         # Backup database pg_dump ke SPMB_BACKUPS_DIR
+#   ./update.sh --rollback       # Rollback aman ke image sebelumnya
+#   ./update.sh --status         # Cek versi aplikasi, image digest & status container
 # ==============================================================================
 set -euo pipefail
 
@@ -17,7 +20,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 COMPOSE_FILE="docker-compose.yml"
 DOCKER_ENV_FILE=".env"
 LEGACY_DOCKER_ENV_FILE="docker/.env"
-LAST_GOOD_REF_FILE=".git/spmb-last-good-commit"
+LAST_GOOD_IMAGE_FILE=".spmb-last-good-image"
 PREUPDATE_RETENTION=10
 
 # ANSI colors (disabled automatically when stdout is not a TTY)
@@ -40,7 +43,6 @@ else
 fi
 
 AUTO_YES=0
-AUTO_STASH=0
 
 info()  { printf '%s[INFO]%s %s\n' "$C_CYAN" "$C_RESET" "$*"; }
 ok()    { printf '%s[OK]%s %s\n' "$C_GREEN" "$C_RESET" "$*"; }
@@ -56,7 +58,6 @@ read_docker_env_var() {
 
   while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
     local line="${raw_line%$'\r'}"
-    # Skip leading whitespace
     line="${line#"${line%%[![:space:]]*}"}"
     [[ -z "$line" || "$line" == \#* ]] && continue
     [[ "$line" == export[[:space:]]* ]] && line="${line#export}" && line="${line#"${line%%[![:space:]]*}"}"
@@ -76,7 +77,6 @@ read_docker_env_var() {
       val="${val#\'}"
       val="${val%\'}"
     else
-      # Strip trailing inline comment starting with whitespace + #
       val="${val%%[[:space:]]#*}"
       val="${val%"${val##*[![:space:]]}"}"
     fi
@@ -86,62 +86,36 @@ read_docker_env_var() {
   printf '%s' "$found"
 }
 
-# Pure classifier for Smart Update decision matrix (easily unit-testable)
-# Input: newline-separated file list on stdin
-# Output globals: CHANGE_MODE (NONE|DOCS_ONLY|COMPOSE_ONLY|REBUILD_APP), HAS_MIGRATIONS (0|1), SELF_UPDATED (0|1)
-classify_changes_from_list() {
-  CHANGE_MODE="NONE"
-  HAS_MIGRATIONS=0
-  SELF_UPDATED=0
-
-  local path
-  while IFS= read -r path || [[ -n "$path" ]]; do
-    path="${path%$'\r'}"
-    [[ -z "$path" ]] && continue
-
-    if [[ "$path" == "update.sh" ]]; then
-      SELF_UPDATED=1
-    fi
-    if [[ "$path" == database/migrations/* ]]; then
-      HAS_MIGRATIONS=1
-    fi
-
-    case "$path" in
-      src/*|resources/*|database/*|lang/*|public/*|Cargo.toml|Cargo.lock|build.rs|CHANGELOG.md|package.json|package-lock.json|vite.config.ts|tsconfig.json|docker/Dockerfile)
-        CHANGE_MODE="REBUILD_APP"
-        ;;
-      docker-compose.yml)
-        if [[ "$CHANGE_MODE" != "REBUILD_APP" ]]; then
-          CHANGE_MODE="COMPOSE_ONLY"
-        fi
-        ;;
-      *)
-        if [[ "$CHANGE_MODE" == "NONE" ]]; then
-          CHANGE_MODE="DOCS_ONLY"
-        fi
-        ;;
-    esac
-  done
+configured_image_ref() {
+  local img tag
+  img="$(read_docker_env_var "SPMB_IMAGE" "$DOCKER_ENV_FILE" || true)"
+  tag="$(read_docker_env_var "SPMB_IMAGE_TAG" "$DOCKER_ENV_FILE" || true)"
+  printf '%s:%s' "${img:-ghcr.io/idath7/pmb-app}" "${tag:-latest}"
 }
 
-read_app_version() {
-  if [[ -f "Cargo.toml" ]]; then
-    local v
-    v="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)"
-    printf '%s' "${v:-unknown}"
+running_app_image_id() {
+  local cid
+  cid="$(docker compose -f "$COMPOSE_FILE" ps -q app 2>/dev/null || true)"
+  if [[ -n "$cid" ]]; then
+    docker inspect --format '{{.Image}}' "$cid" 2>/dev/null || true
+  fi
+}
+
+running_app_image_ref() {
+  local cid
+  cid="$(docker compose -f "$COMPOSE_FILE" ps -q app 2>/dev/null || true)"
+  if [[ -n "$cid" ]]; then
+    docker inspect --format '{{.Config.Image}}' "$cid" 2>/dev/null || true
+  fi
+}
+
+running_app_version() {
+  local v
+  v="$(docker compose -f "$COMPOSE_FILE" exec -T app spmb --version 2>/dev/null | head -n 1 || true)"
+  if [[ -n "$v" ]]; then
+    printf '%s' "$v"
   else
-    printf 'unknown'
-  fi
-}
-
-require_git_repo() {
-  if ! command -v git >/dev/null 2>&1; then
-    err "Perintah 'git' tidak ditemukan. Pasang git terlebih dahulu."
-    exit 1
-  fi
-  if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    err "Direktori ini bukan repositori Git: $SCRIPT_DIR"
-    exit 1
+    printf 'belum terdeteksi'
   fi
 }
 
@@ -158,19 +132,19 @@ require_docker_compose() {
     err "Docker daemon belum berjalan atau user Anda tidak memiliki akses ke Docker."
     return 1
   fi
+  if [[ ! -f "$COMPOSE_FILE" ]]; then
+    err "File $COMPOSE_FILE tidak ditemukan di $SCRIPT_DIR."
+    return 1
+  fi
   if [[ ! -f "$DOCKER_ENV_FILE" ]]; then
     if [[ -f "$LEGACY_DOCKER_ENV_FILE" ]]; then
       err "File .env belum ditemukan di root proyek (terdeteksi file lama $LEGACY_DOCKER_ENV_FILE). Pindahkan dengan: mv $LEGACY_DOCKER_ENV_FILE $DOCKER_ENV_FILE"
     else
-      err "File $DOCKER_ENV_FILE belum ditemukan di root proyek. Salin dulu dari docker/.env.example (cp docker/.env.example .env)."
+      err "File $DOCKER_ENV_FILE belum ditemukan di $SCRIPT_DIR. Salin dari docker/.env.example menjadi .env."
     fi
     return 1
   fi
   return 0
-}
-
-current_branch() {
-  git symbolic-ref --short HEAD 2>/dev/null || printf 'DETACHED'
 }
 
 confirm_prompt() {
@@ -181,46 +155,6 @@ confirm_prompt() {
   local ans
   read -r -p "${question} [y/N]: " ans
   [[ "${ans,,}" == "y" || "${ans,,}" == "ya" ]]
-}
-
-handle_dirty_worktree() {
-  local dirty
-  dirty="$(git status --porcelain)"
-  [[ -z "$dirty" ]] && return 0
-
-  warn "Terdeteksi perubahan lokal yang belum di-commit:"
-  printf '%s\n' "$dirty"
-  printf '\n'
-
-  if [[ "$AUTO_STASH" == "1" ]]; then
-    local msg="spmb-auto-stash-$(date +%Y%m%d-%H%M%S)"
-    git stash push -u -m "$msg"
-    ok "Perubahan lokal disimpan sementara ke git stash ($msg)."
-    return 0
-  fi
-
-  if [[ "$AUTO_YES" == "1" ]]; then
-    err "Working tree kotor. Gunakan --auto-stash atau bersihkan perubahan lokal secara manual."
-    return 1
-  fi
-
-  printf 'Pilih tindakan untuk perubahan lokal:\n'
-  printf '  [1] Simpan sementara ke git stash & lanjutkan update\n'
-  printf '  [2] Batalkan update\n'
-  local choice
-  read -r -p "Pilihan [1/2]: " choice
-  case "$choice" in
-    1)
-      local msg="spmb-updater-stash-$(date +%Y%m%d-%H%M%S)"
-      git stash push -u -m "$msg"
-      ok "Perubahan lokal diamankan ke stash ($msg). Pulihkan kapan saja dengan 'git stash list'."
-      return 0
-      ;;
-    *)
-      info "Update dibatalkan oleh pengguna."
-      return 1
-      ;;
-  esac
 }
 
 ensure_compose_valid() {
@@ -296,6 +230,41 @@ rotate_preupdate_backups() {
   done < <(ls -1t "${dir}"/spmb-preupdate-*.sql.gz 2>/dev/null || true)
 }
 
+save_last_good_image() {
+  local cur_ref cur_id cur_digest
+  cur_ref="$(running_app_image_ref)"
+  cur_id="$(running_app_image_id)"
+  cur_digest=""
+  if [[ -n "$cur_id" ]]; then
+    cur_digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$cur_id" 2>/dev/null || true)"
+  fi
+  if [[ -n "$cur_digest" ]]; then
+    printf '%s\n' "$cur_digest" > "$LAST_GOOD_IMAGE_FILE"
+  elif [[ -n "$cur_ref" ]]; then
+    printf '%s\n' "$cur_ref" > "$LAST_GOOD_IMAGE_FILE"
+  fi
+}
+
+update_env_image_tag() {
+  local new_tag="$1"
+  local tmp_env="${DOCKER_ENV_FILE}.tmp.$$"
+  local updated=0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    local clean="${line%$'\r'}"
+    if [[ "$clean" =~ ^[[:space:]]*SPMB_IMAGE_TAG= ]]; then
+      printf 'SPMB_IMAGE_TAG=%s\n' "$new_tag" >> "$tmp_env"
+      updated=1
+    else
+      printf '%s\n' "$clean" >> "$tmp_env"
+    fi
+  done < "$DOCKER_ENV_FILE"
+  if [[ "$updated" == "0" ]]; then
+    printf '\nSPMB_IMAGE_TAG=%s\n' "$new_tag" >> "$tmp_env"
+  fi
+  mv "$tmp_env" "$DOCKER_ENV_FILE"
+  chmod 600 "$DOCKER_ENV_FILE" 2>/dev/null || true
+}
+
 wait_for_app_healthy() {
   local max_wait=60
   local elapsed=0
@@ -331,220 +300,139 @@ wait_for_app_healthy() {
 }
 
 action_status() {
-  require_git_repo
-  local branch commit ver ahead_behind
-  branch="$(current_branch)"
-  commit="$(git rev-parse --short HEAD 2>/dev/null || printf '-')"
-  ver="$(read_app_version)"
+  local img_ref
+  printf '\n%s=== STATUS PORTAL WEB SPMB (ZERO-CLONE DOCKER) ===%s\n' "$C_BOLD" "$C_RESET"
 
-  printf '\n%s=== STATUS PORTAL WEB SPMB ===%s\n' "$C_BOLD" "$C_RESET"
-  printf '  Versi Aplikasi : v%s\n' "$ver"
-  printf '  Branch / Commit: %s (%s)\n' "$branch" "$commit"
-
-  if git fetch --quiet origin 2>/dev/null; then
-    local upstream="origin/${branch}"
-    if git rev-parse --verify "$upstream" >/dev/null 2>&1; then
-      local behind ahead
-      behind="$(git rev-list --count "HEAD..${upstream}" 2>/dev/null || printf '0')"
-      ahead="$(git rev-list --count "${upstream}..HEAD" 2>/dev/null || printf '0')"
-      printf '  Remote Origin  : %s commit di belakang, %s commit di depan (%s)\n' "$behind" "$ahead" "$upstream"
-    fi
+  if [[ -f "$DOCKER_ENV_FILE" ]]; then
+    img_ref="$(configured_image_ref)"
+    printf '  Image di .env  : %s\n' "$img_ref"
   else
-    warn "Tidak dapat menghubungi origin saat ini (mode offline atau auth belum siap)."
+    warn "File $DOCKER_ENV_FILE belum ada di $SCRIPT_DIR."
   fi
 
-  local dirty_cnt
-  dirty_cnt="$(git status --porcelain | wc -l | tr -d ' ')"
-  printf '  Perubahan Lokal: %s berkas\n' "$dirty_cnt"
-
-  if [[ -f "$LAST_GOOD_REF_FILE" ]]; then
-    printf '  Jejak Rollback : %s\n' "$(cat "$LAST_GOOD_REF_FILE")"
+  if [[ -f "$LAST_GOOD_IMAGE_FILE" ]]; then
+    printf '  Jejak Rollback : %s\n' "$(cat "$LAST_GOOD_IMAGE_FILE")"
   fi
 
   printf '\n'
-  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 && [[ -f "$DOCKER_ENV_FILE" ]]; then
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 && [[ -f "$COMPOSE_FILE" && -f "$DOCKER_ENV_FILE" ]]; then
     if docker compose -f "$COMPOSE_FILE" config --quiet 2>/dev/null; then
       ok "docker compose config: VALID"
     else
       warn "docker compose config: GAGAL (cek $DOCKER_ENV_FILE)"
     fi
+    printf '  Versi Container: %s\n' "$(running_app_version)"
+    printf '  Image Aktif ID : %s\n\n' "$(running_app_image_id | cut -c1-19 || printf '-')"
     docker compose -f "$COMPOSE_FILE" ps
   else
-    warn "Docker belum aktif atau $DOCKER_ENV_FILE belum disiapkan."
+    warn "Docker belum aktif atau $COMPOSE_FILE / $DOCKER_ENV_FILE belum lengkap."
   fi
   printf '\n'
 }
 
 action_pull_only() {
-  require_git_repo
-  local branch
-  branch="$(current_branch)"
-  if [[ "$branch" == "DETACHED" ]]; then
-    err "HEAD dalam kondisi detached. Pindah ke branch main dulu: git checkout main"
-    return 1
-  fi
-
-  handle_dirty_worktree || return 1
-  info "Mengambil pembaruan dari origin/${branch} (hanya pull, tanpa sentuh container)..."
-  git fetch origin "$branch"
-
-  local old_head
-  old_head="$(git rev-parse HEAD)"
-  local behind
-  behind="$(git rev-list --count "HEAD..origin/${branch}")"
-  if [[ "$behind" == "0" ]]; then
-    ok "Kode lokal sudah paling baru (v$(read_app_version), $(git rev-parse --short HEAD))."
-    return 0
-  fi
-
-  printf '%s\n' "$old_head" > "$LAST_GOOD_REF_FILE"
-  git pull --ff-only origin "$branch"
-  ok "Pull selesai: $(git rev-parse --short "$old_head") -> $(git rev-parse --short HEAD) (v$(read_app_version))."
-  warn "Container Docker tidak disentuh. Jalankan opsi [3] atau [4] bila ingin menerapkan ke produksi."
+  require_docker_compose || return 1
+  ensure_compose_valid || return 1
+  local target_ref
+  target_ref="$(configured_image_ref)"
+  info "Mengunduh image terbaru: ${target_ref} (tanpa menyentuh container)..."
+  docker compose -f "$COMPOSE_FILE" pull app queue scheduler postgres redis
+  ok "Image berhasil diunduh. Jalankan opsi [1] atau [3] untuk menerapkannya."
 }
 
 action_apply_env() {
   require_docker_compose || return 1
   ensure_compose_valid || return 1
-  info "Menerapkan perubahan $DOCKER_ENV_FILE (up -d tanpa rebuild image)..."
+  info "Menerapkan perubahan $DOCKER_ENV_FILE (docker compose up -d)..."
   docker compose -f "$COMPOSE_FILE" up -d
   wait_for_app_healthy
 }
 
-action_full_rebuild() {
-  local no_cache="${1:-0}"
-  require_docker_compose || return 1
-  ensure_compose_valid || return 1
-
-  if [[ "$no_cache" == "1" ]]; then
-    info "Membangun ulang image penuh tanpa cache (docker compose build --no-cache)..."
-    docker compose -f "$COMPOSE_FILE" build --no-cache
-    docker compose -f "$COMPOSE_FILE" up -d
-  else
-    info "Membangun ulang image & memulai ulang stack (up -d --build)..."
-    docker compose -f "$COMPOSE_FILE" up -d --build
-  fi
-
-  info "Menjalankan migrasi database (spmb migrate --force)..."
-  docker compose -f "$COMPOSE_FILE" exec -T app spmb migrate --force
-  wait_for_app_healthy
-  ok "Full rebuild & migrasi selesai (v$(read_app_version))."
-}
-
 action_smart_update() {
-  require_git_repo
   require_docker_compose || return 1
   ensure_compose_valid || return 1
 
-  local branch
-  branch="$(current_branch)"
-  if [[ "$branch" == "DETACHED" ]]; then
-    err "HEAD dalam kondisi detached. Pindah ke branch main dulu: git checkout main"
-    return 1
-  fi
+  local target_ref before_id after_id
+  target_ref="$(configured_image_ref)"
+  before_id="$(running_app_image_id)"
 
-  handle_dirty_worktree || return 1
+  info "Memeriksa & mengunduh image terbaru (${target_ref})..."
+  docker compose -f "$COMPOSE_FILE" pull app queue scheduler
 
-  info "Memeriksa pembaruan di origin/${branch}..."
-  git fetch origin "$branch"
-
-  local old_head new_head behind
-  old_head="$(git rev-parse HEAD)"
-  new_head="$(git rev-parse "origin/${branch}")"
-  behind="$(git rev-list --count "${old_head}..${new_head}")"
-
-  if [[ "$behind" == "0" ]]; then
-    ok "Aplikasi sudah berada di versi terbaru (v$(read_app_version), $(git rev-parse --short HEAD))."
+  after_id="$(docker image inspect --format '{{.Id}}' "$target_ref" 2>/dev/null || true)"
+  if [[ -n "$before_id" && -n "$after_id" && "$before_id" == "$after_id" ]]; then
+    ok "Container sudah menjalankan image terbaru (${target_ref})."
     docker compose -f "$COMPOSE_FILE" ps
     return 0
   fi
 
-  printf '\n%sDitemukan %s commit baru pada origin/%s:%s\n' "$C_BOLD" "$behind" "$branch" "$C_RESET"
-  git log --oneline "${old_head}..${new_head}" | sed 's/^/  • /'
-  printf '\n'
-
-  local diff_list
-  diff_list="$(git diff --name-only "${old_head}..${new_head}")"
-  classify_changes_from_list <<< "$diff_list"
-
-  info "Analisis Smart Update: mode=${CHANGE_MODE}, migrasi_baru=${HAS_MIGRATIONS}, self_update=${SELF_UPDATED}"
-  if ! confirm_prompt "Lanjutkan Smart Update sekarang?"; then
+  info "Image baru siap diterapkan: ${target_ref}"
+  if ! confirm_prompt "Lanjutkan backup DB otomatis, terapkan image baru & migrasi?"; then
     info "Smart Update dibatalkan."
     return 0
   fi
 
-  # Backup DB automatically BEFORE pulling/migrating when new migrations are present
-  if [[ "$HAS_MIGRATIONS" == "1" ]]; then
-    info "Terdeteksi file migrasi baru di database/migrations/ -> menjalankan backup DB otomatis..."
+  if [[ -n "$(docker compose -f "$COMPOSE_FILE" ps -q postgres 2>/dev/null || true)" ]]; then
+    save_last_good_image
     backup_database "spmb-preupdate" || {
-      err "Backup otomatis sebelum migrasi gagal. Update dihentikan demi keamanan data."
+      err "Backup otomatis sebelum update gagal. Update dihentikan demi keamanan data."
       return 1
     }
+  else
+    warn "Container postgres belum berjalan — melewati backup otomatis sebelum deploy awal."
   fi
 
-  printf '%s\n' "$old_head" > "$LAST_GOOD_REF_FILE"
-  info "Menarik kode terbaru (git pull --ff-only origin ${branch})..."
-  git pull --ff-only origin "$branch"
+  info "Memperbarui container (docker compose up -d)..."
+  docker compose -f "$COMPOSE_FILE" up -d
 
-  case "$CHANGE_MODE" in
-    NONE|DOCS_ONLY)
-      ok "Hanya dokumentasi/tes yang berubah — tidak perlu rebuild atau restart container."
-      ;;
-    COMPOSE_ONLY)
-      info "Hanya docker-compose.yml berubah -> menjalankan docker compose up -d..."
-      ensure_compose_valid || return 1
-      docker compose -f "$COMPOSE_FILE" up -d
-      wait_for_app_healthy
-      ;;
-    REBUILD_APP)
-      info "Kode aplikasi/aset/Dockerfile berubah -> menjalankan docker compose up -d --build..."
-      ensure_compose_valid || return 1
-      docker compose -f "$COMPOSE_FILE" up -d --build
-      if [[ "$HAS_MIGRATIONS" == "1" ]]; then
-        info "Menjalankan migrasi database baru (spmb migrate --force)..."
-        docker compose -f "$COMPOSE_FILE" exec -T app spmb migrate --force
-      fi
-      wait_for_app_healthy
-      ;;
-  esac
+  info "Menjalankan migrasi database (idempotent: spmb migrate --force)..."
+  docker compose -f "$COMPOSE_FILE" exec -T app spmb migrate --force
 
-  ok "Smart Update selesai! Versi aktif sekarang: v$(read_app_version) ($(git rev-parse --short HEAD))"
-  if [[ "$SELF_UPDATED" == "1" ]]; then
-    info "Catatan: skrip update.sh ikut diperbarui; pembaruan skrip berlaku pada pemanggilan berikutnya."
+  wait_for_app_healthy
+  ok "Smart Update selesai! Versi aktif sekarang: $(running_app_version)"
+}
+
+action_pin_tag() {
+  local new_tag="${1:-}"
+  require_docker_compose || return 1
+
+  if [[ -z "$new_tag" ]]; then
+    read -r -p "Masukkan tag image tujuan (contoh: 1.27.0 atau latest): " new_tag
   fi
+  if [[ ! "$new_tag" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    err "Tag image '${new_tag}' tidak valid."
+    return 1
+  fi
+
+  save_last_good_image
+  update_env_image_tag "$new_tag"
+  ok "SPMB_IMAGE_TAG di $DOCKER_ENV_FILE diperbarui ke '${new_tag}'."
+  action_smart_update
 }
 
 action_rollback() {
-  require_git_repo
   require_docker_compose || return 1
-  handle_dirty_worktree || return 1
 
   local suggested=""
-  if [[ -f "$LAST_GOOD_REF_FILE" ]]; then
-    suggested="$(cat "$LAST_GOOD_REF_FILE")"
+  if [[ -f "$LAST_GOOD_IMAGE_FILE" ]]; then
+    suggested="$(cat "$LAST_GOOD_IMAGE_FILE")"
   fi
 
-  printf '\n%s=== ROLLBACK AMAN KE COMMIT SEBELUMNYA ===%s\n' "$C_BOLD" "$C_RESET"
-  printf '5 commit terakhir pada branch ini:\n'
-  git log -n 5 --oneline | sed 's/^/  • /'
-  printf '\n'
+  printf '\n%s=== ROLLBACK AMAN KE IMAGE SEBELUMNYA ===%s\n' "$C_BOLD" "$C_RESET"
+  printf '  Image aktif saat ini : %s\n' "$(running_app_image_ref || printf '-')"
   if [[ -n "$suggested" ]]; then
-    info "Commit sebelum update terakhir: ${suggested} ($(git log -1 --oneline "$suggested" 2>/dev/null || printf 'tidak ditemukan'))"
+    info "Image sebelum update terakhir: ${suggested}"
   fi
 
   local target
-  read -r -p "Masukkan hash commit tujuan rollback [${suggested:-batal}]: " target
+  read -r -p "Masukkan tag (mis. 1.26.2) atau digest lengkap tujuan [${suggested:-batal}]: " target
   target="${target:-$suggested}"
   if [[ -z "$target" ]]; then
     info "Rollback dibatalkan."
     return 0
   fi
-  if ! git cat-file -e "${target}^{commit}" 2>/dev/null; then
-    err "Commit '${target}' tidak valid."
-    return 1
-  fi
 
-  warn "PENTING: Rollback kode TIDAK membatalkan perubahan skema database secara otomatis."
+  warn "PENTING: Rollback image TIDAK membatalkan perubahan skema database secara otomatis."
   local backups_dir
   backups_dir="$(read_docker_env_var "SPMB_BACKUPS_DIR" "$DOCKER_ENV_FILE" || true)"
   if [[ -n "$backups_dir" ]]; then
@@ -552,64 +440,74 @@ action_rollback() {
     latest_bak="$(ls -1t "${backups_dir}"/*.sql.gz 2>/dev/null | head -n 1 || true)"
     if [[ -n "$latest_bak" ]]; then
       info "Backup terbaru di server: ${latest_bak}"
-      info "Jika perlu restore DB: gunzip -c \"${latest_bak}\" | docker compose -f ${COMPOSE_FILE} exec -T postgres sh -c 'psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -v ON_ERROR_STOP=1'"
+      info "Jika perlu restore DB: gunzip -c \"${latest_bak}\" | docker compose exec -T postgres sh -c 'psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -v ON_ERROR_STOP=1'"
     fi
   fi
 
   local confirm_word
-  read -r -p "Ketik tepat 'ROLLBACK' untuk memindahkan kode ke ${target}: " confirm_word
+  read -r -p "Ketik tepat 'ROLLBACK' untuk memindahkan aplikasi ke ${target}: " confirm_word
   if [[ "$confirm_word" != "ROLLBACK" ]]; then
     info "Rollback dibatalkan."
     return 0
   fi
 
-  git reset --hard "$target"
-  info "Membangun ulang container sesuai commit ${target}..."
-  docker compose -f "$COMPOSE_FILE" up -d --build
+  if [[ "$target" == *"@sha256:"* ]]; then
+    local repo_part="${target%@*}"
+    local digest_part="${target#*@}"
+    info "Menarik image digest ${target}..."
+    docker pull "$target"
+    SPMB_IMAGE="${repo_part}" SPMB_IMAGE_TAG="${digest_part}" docker compose -f "$COMPOSE_FILE" up -d
+    warn "Untuk menjaga digest ini setelah restart berikutnya, perbarui SPMB_IMAGE_TAG di $DOCKER_ENV_FILE secara manual."
+  else
+    if [[ ! "$target" =~ ^[A-Za-z0-9._-]+$ ]]; then
+      err "Tag rollback '${target}' tidak valid."
+      return 1
+    fi
+    update_env_image_tag "$target"
+    docker compose -f "$COMPOSE_FILE" pull app queue scheduler
+    docker compose -f "$COMPOSE_FILE" up -d
+  fi
+
   wait_for_app_healthy
-  ok "Rollback selesai ke $(git rev-parse --short HEAD) (v$(read_app_version))."
+  ok "Rollback selesai! Versi aktif sekarang: $(running_app_version)"
 }
 
 print_help() {
   cat <<'EOF'
-Portal Web SPMB — Terminal Updater (Linux Docker Production)
+Portal Web SPMB — Terminal Updater (Zero-Clone Linux Docker)
 
 Pemakaian:
-  ./update.sh                   Buka menu interaktif
-  ./update.sh --smart           Smart Update otomatis (deteksi diff + auto-backup bila ada migrasi)
-  ./update.sh --pull-only       Hanya git pull --ff-only tanpa sentuh container
-  ./update.sh --apply-env       Validasi & terapkan .env (docker compose up -d)
-  ./update.sh --rebuild         Build ulang image + up -d + migrate --force
-  ./update.sh --rebuild-no-cache Build ulang tanpa cache + up -d + migrate --force
-  ./update.sh --backup          Backup database pg_dump (.sql.gz) ke SPMB_BACKUPS_DIR
-  ./update.sh --rollback        Rollback aman ke commit sebelumnya
-  ./update.sh --status          Tampilkan status Git, versi aplikasi & container Docker
+  ./update.sh                 Buka menu interaktif
+  ./update.sh --smart         Smart Update (pull image + auto-backup DB + up -d + migrate)
+  ./update.sh --pull-only     Hanya docker compose pull tanpa menyentuh container
+  ./update.sh --apply-env     Validasi & terapkan .env (docker compose up -d)
+  ./update.sh --pin-tag TAG   Pindah / kunci versi image di .env (mis. 1.27.0)
+  ./update.sh --backup        Backup database pg_dump (.sql.gz) ke SPMB_BACKUPS_DIR
+  ./update.sh --rollback      Rollback aman ke image sebelumnya
+  ./update.sh --status        Tampilkan versi aplikasi, image aktif & status container
 
 Opsi tambahan:
   -y, --yes         Lewati konfirmasi interaktif
-  --auto-stash      Simpan perubahan lokal ke git stash secara otomatis jika kotor
   -h, --help        Tampilkan bantuan ini
 EOF
 }
 
 interactive_menu() {
   while true; do
-    local ver branch commit
-    ver="$(read_app_version)"
-    branch="$(current_branch)"
-    commit="$(git rev-parse --short HEAD 2>/dev/null || printf '-')"
+    local img_ref
+    img_ref="$([[ -f "$DOCKER_ENV_FILE" ]] && configured_image_ref || printf 'belum diatur')"
 
     printf '\n%s================================================================%s\n' "$C_CYAN" "$C_RESET"
-    printf '  %sPortal Web SPMB — Terminal Updater (v%s)%s\n' "$C_BOLD" "$ver" "$C_RESET"
+    printf '  %sPortal Web SPMB — Zero-Clone Docker Updater%s\n' "$C_BOLD" "$C_RESET"
     printf '%s================================================================%s\n' "$C_CYAN" "$C_RESET"
-    printf '  Branch : %s   | Commit : %s\n' "$branch" "$commit"
+    printf '  Image Target : %s\n' "$img_ref"
     printf '%s----------------------------------------------------------------%s\n' "$C_DIM" "$C_RESET"
-    printf '  [1] Smart Update (Otomatis & Cerdas — Direkomendasikan)\n'
-    printf '  [2] Hanya Pull Kode (git pull --ff-only, tanpa sentuh container)\n'
-    printf '  [3] Terapkan Perubahan .env (config + up -d tanpa rebuild)\n'
-    printf '  [4] Full Rebuild & Migrasi (up -d --build + migrate --force)\n'
+    printf '  [1] Smart Update (Pull + Auto-Backup DB + Up -d + Migrasi)\n'
+    printf '  [2] Hanya Pull Image Terbaru (tanpa sentuh container)\n'
+    printf '  [3] Terapkan Perubahan .env (config + up -d)\n'
+    printf '  [4] Pindah / Pin Versi Image (mis. 1.27.0 atau latest)\n'
     printf '  [5] Backup Database Sekarang (pg_dump -> SPMB_BACKUPS_DIR)\n'
-    printf '  [6] Rollback ke Commit Sebelumnya (aman, tanpa hapus data DB)\n'
+    printf '  [6] Rollback ke Image Sebelumnya (aman, tanpa hapus data DB)\n'
     printf '  [7] Cek Status, Versi & Container (Diagnostik Stack)\n'
     printf '  [0] Keluar\n'
     printf '%s================================================================%s\n' "$C_CYAN" "$C_RESET"
@@ -620,7 +518,7 @@ interactive_menu() {
       1) action_smart_update || true ;;
       2) action_pull_only || true ;;
       3) action_apply_env || true ;;
-      4) action_full_rebuild 0 || true ;;
+      4) action_pin_tag "" || true ;;
       5) backup_database "spmb-cli" || true ;;
       6) action_rollback || true ;;
       7) action_status || true ;;
@@ -638,19 +536,22 @@ interactive_menu() {
 main() {
   cd "$SCRIPT_DIR"
   local action=""
+  local pin_tag_arg=""
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --smart) action="smart" ;;
       --pull-only) action="pull" ;;
       --apply-env) action="apply_env" ;;
-      --rebuild) action="rebuild" ;;
-      --rebuild-no-cache) action="rebuild_nocache" ;;
+      --pin-tag)
+        action="pin_tag"
+        shift
+        pin_tag_arg="${1:-}"
+        ;;
       --backup) action="backup" ;;
       --rollback) action="rollback" ;;
       --status) action="status" ;;
       -y|--yes) AUTO_YES=1 ;;
-      --auto-stash) AUTO_STASH=1 ;;
       -h|--help)
         print_help
         exit 0
@@ -669,8 +570,7 @@ main() {
     smart) action_smart_update ;;
     pull) action_pull_only ;;
     apply_env) action_apply_env ;;
-    rebuild) action_full_rebuild 0 ;;
-    rebuild_nocache) action_full_rebuild 1 ;;
+    pin_tag) action_pin_tag "$pin_tag_arg" ;;
     backup) backup_database "spmb-cli" ;;
     rollback) action_rollback ;;
     status) action_status ;;

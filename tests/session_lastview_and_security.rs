@@ -181,8 +181,23 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
         "docker-compose.yml must live at repository root (no stale docker/docker-compose.yml)"
     );
     assert!(
-        compose.contains("context: .") && compose.contains("dockerfile: docker/Dockerfile"),
-        "root docker-compose.yml must build from context '.' using docker/Dockerfile"
+        !compose.contains("\n    build:\n")
+            && compose.matches("ghcr.io/idath7/pmb-app").count() == 3
+            && compose.matches("SPMB_IMAGE_TAG").count() == 3,
+        "root docker-compose.yml must be zero-clone image-only (no build: section) using GHCR image on app/queue/scheduler"
+    );
+    let build_override = std::fs::read_to_string("docker/docker-compose.build.yml")?;
+    assert!(
+        build_override.contains("context: .") && build_override.contains("dockerfile: docker/Dockerfile"),
+        "docker/docker-compose.build.yml must provide optional source build override from context '.'"
+    );
+    let publish_yml = std::fs::read_to_string(".github/workflows/docker-publish.yml")?;
+    assert!(
+        publish_yml.contains("packages: write")
+            && publish_yml.contains("platforms: linux/amd64")
+            && publish_yml.contains("docker/build-push-action@v7")
+            && publish_yml.contains("ghcr.io/"),
+        ".github/workflows/docker-publish.yml must build and push linux/amd64 image to GHCR"
     );
     assert!(
         compose.contains("postgres:19-alpine")
@@ -312,14 +327,16 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
         "update.sh must use pure LF line endings (no CRLF)"
     );
     assert!(
-        update_sh.contains("git pull --ff-only")
+        update_sh.contains("docker compose -f \"$COMPOSE_FILE\" pull")
             && update_sh.contains("COMPOSE_FILE=\"docker-compose.yml\"")
             && update_sh.contains("DOCKER_ENV_FILE=\".env\"")
             && update_sh.contains("read_docker_env_var")
-            && update_sh.contains("classify_changes_from_list")
+            && update_sh.contains("action_pin_tag")
+            && !update_sh.contains("git pull")
+            && !update_sh.contains("require_git_repo")
             && !update_sh.contains("source \"$DOCKER_ENV_FILE\"")
             && !update_sh.contains("source .env"),
-        "update.sh must use root docker-compose.yml, root .env, safe ff-only pull, safe env reader, and smart classifier"
+        "update.sh must operate in zero-clone image mode without git dependency using root docker-compose.yml and root .env"
     );
     let update_ps1 = std::fs::read_to_string("update-local.ps1")?;
     assert!(

@@ -1,25 +1,28 @@
 # ==============================================================================
-# Portal Web SPMB — Linux Docker Compose Stack
-# File environment standar berada di folder root proyek: .env
-#   cp docker/.env.example .env
-#   nano .env
-#   docker compose up -d --build
+# Portal Web SPMB — Linux Docker Compose Stack (Zero-Clone Production)
+# Server produksi TIDAK perlu `git clone` seluruh source code web!
+# Cukup letakkan 2 file di folder server (mis. /opt/spmb):
+#   1. docker-compose.yml
+#   2. .env  (salin dari docker/.env.example)
+#   (+ opsional update.sh untuk update/backup/rollback interaktif)
+#
+# Perintah jalankan:
+#   docker compose pull
+#   docker compose up -d
 #   docker compose exec app spmb migrate --force
+#
+# Build manual dari source (opsional, bukan untuk server produksi minimal):
+#   docker compose -f docker-compose.yml -f docker/docker-compose.build.yml up -d --build
 #
 # Catatan penting saat mengubah .env:
 # - Perubahan env TIDAK aktif dengan `docker compose restart`; jalankan `up -d`.
-# - Perubahan SPMB_UID/SPMB_GID wajib disertai `--build`.
-# - Binary spmb, public/build, resources/views, dan lang terbundel di image.
+# - Binary spmb, public/build, resources/views, dan lang sudah terbundel di image.
 # ==============================================================================
 
 services:
   app:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile
-      args:
-        SPMB_UID: ${SPMB_UID:-1000}
-        SPMB_GID: ${SPMB_GID:-1000}
+    image: "${SPMB_IMAGE:-ghcr.io/idath7/pmb-app}:${SPMB_IMAGE_TAG:-latest}"
+    pull_policy: "${SPMB_PULL_POLICY:-missing}"
     user: "${SPMB_UID:-1000}:${SPMB_GID:-1000}"
     container_name: "${CONTAINER_PREFIX:-spmb}-app"
     restart: "${DOCKER_RESTART_POLICY:-unless-stopped}"
@@ -67,12 +70,8 @@ services:
       - data
 
   queue:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile
-      args:
-        SPMB_UID: ${SPMB_UID:-1000}
-        SPMB_GID: ${SPMB_GID:-1000}
+    image: "${SPMB_IMAGE:-ghcr.io/idath7/pmb-app}:${SPMB_IMAGE_TAG:-latest}"
+    pull_policy: "${SPMB_PULL_POLICY:-missing}"
     user: "${SPMB_UID:-1000}:${SPMB_GID:-1000}"
     container_name: "${CONTAINER_PREFIX:-spmb}-queue"
     restart: "${DOCKER_RESTART_POLICY:-unless-stopped}"
@@ -115,12 +114,8 @@ services:
       - data
 
   scheduler:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile
-      args:
-        SPMB_UID: ${SPMB_UID:-1000}
-        SPMB_GID: ${SPMB_GID:-1000}
+    image: "${SPMB_IMAGE:-ghcr.io/idath7/pmb-app}:${SPMB_IMAGE_TAG:-latest}"
+    pull_policy: "${SPMB_PULL_POLICY:-missing}"
     user: "${SPMB_UID:-1000}:${SPMB_GID:-1000}"
     container_name: "${CONTAINER_PREFIX:-spmb}-scheduler"
     restart: "${DOCKER_RESTART_POLICY:-unless-stopped}"

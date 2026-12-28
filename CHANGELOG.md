@@ -2,6 +2,19 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.27.0] - 2026-12-28
+
+### Ditambahkan
+- **Deploy Produksi Docker Zero-Clone (Pre-Built Image GHCR):**
+  - Menambahkan workflow GitHub Actions (`.github/workflows/docker-publish.yml`) yang otomatis mem-build dan mempublikasikan image `linux/amd64` siap pakai ke **`ghcr.io/idath7/pmb-app`** setiap kali ada pembaruan di `main` atau tag versi `v*` (lengkap dengan tag `:latest`, versi aplikasi `Cargo.toml`, dan `:sha-*`).
+  - Mengubah `docker-compose.yml` menjadi **mode image siap pakai** sehingga server produksi **tidak perlu `git clone` seluruh source code web** — cukup 2 file (`docker-compose.yml` + `.env`, dan opsional `update.sh`).
+  - Menyediakan override opsional `docker/docker-compose.build.yml` bagi pengelola yang sengaja ingin mem-build image sendiri dari source code.
+
+### Diubah
+- **Terminal Updater Zero-Clone (`update.sh`) & Dokumentasi:**
+  - Memperbarui `update.sh` agar bekerja **tanpa ketergantungan `git`** di server produksi (`docker compose pull`, backup PostgreSQL otomatis sebelum ganti container, pin versi image `--pin-tag`, rollback via digest/tag sebelumnya, dan diagnostik versi container).
+  - Menambahkan `SPMB_IMAGE`, `SPMB_IMAGE_TAG`, dan `SPMB_PULL_POLICY` pada `docker/.env.example`, serta memperbarui panduan `docs/DEPLOY_DOCKER.md`, `docker/REVERSE_PROXY_SSE.md`, dan `README.md`.
+
 ## [1.26.2] - 2026-12-28
 
 ### Diperbaiki

@@ -7,7 +7,7 @@ Portal SPMB menggunakan **Server-Sent Events (`EventStream`)** pada port aplikas
 > - `APP_BIND_HOST=127.0.0.1` *(disarankan bila memakai Nginx/Caddy di host agar port tidak terbuka langsung ke publik)*
 > - `CONTAINER_PORT=8080` *(opsional, khusus port internal di dalam ruang jaringan terisolasi container)*
 >
-> Contoh deploy: `docker compose up -d --build` (setelah mengisi `.env` di root proyek), atau override cepat `APP_PORT=<PORT_BEBAS> docker compose up -d --build`.
+> Contoh deploy (zero-clone di server produksi): `docker compose pull && docker compose up -d` (setelah mengisi `.env` di folder server bersama `docker-compose.yml`), atau override cepat `APP_PORT=<PORT_BEBAS> docker compose up -d`.
 
 ## Nginx
 
@@ -102,14 +102,15 @@ set -a && source .env && set +a
 mkdir -p "$SPMB_STORAGE_DIR" "$SPMB_PG_DATA_DIR" "$SPMB_REDIS_DATA_DIR" "$SPMB_BACKUPS_DIR"
 chown -R "${SPMB_UID:-1000}:${SPMB_GID:-1000}" "$SPMB_STORAGE_DIR" "$SPMB_BACKUPS_DIR"
 
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 docker compose exec app spmb migrate --force
 ```
 
 Optimasi manual PostgreSQL (`POSTGRES_*` + pool aplikasi `DB_MAX_CONNECTIONS`), server HTTP (`SERVER_*`), queue worker (`QUEUE_WORK_CONCURRENCY`, `QUEUE_WORK_SLEEP`), dan Redis (`REDIS_PASSWORD`, `REDIS_APPENDONLY`, `REDIS_SAVE`, `REDIS_MAXMEMORY`, `REDIS_MAXMEMORY_POLICY`) langsung aktif dari `.env` tanpa flag `-f` maupun `--env-file`.
 
 > **Hindari jebakan umum saat mengubah `.env`:**
-> - **Jangan** pakai `docker compose restart` untuk memuat perubahan `.env` — gunakan `docker compose up -d` (dan tambahkan `--build` jika mengubah `SPMB_UID`/`SPMB_GID`).
+> - **Jangan** pakai `docker compose restart` untuk memuat perubahan `.env` — gunakan `docker compose up -d`.
 > - Mengaktifkan `REDIS_PASSWORD` tanpa mengisi `REDIS_URL=redis://:<password>@redis:6379` akan langsung dihentikan (*fail-fast*) saat container start agar tidak diam-diam turun ke polling.
 > - Mengubah `POSTGRES_DB`/`POSTGRES_USER`/`POSTGRES_PASSWORD` setelah `initdb` pertama **diabaikan** oleh image PostgreSQL; ubah lewat SQL `ALTER ROLE`.
 > - `OPENWA_BASE_URL` & `OPENWA_API_KEY` hanya fallback bila kolom di panel Admin → Pengaturan masih kosong.

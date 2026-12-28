@@ -1,83 +1,87 @@
-# Panduan Lengkap Deploy Produksi Linux Docker — Portal Web SPMB (`PMB-APP`)
+# Panduan Deploy Produksi Linux Docker (Zero-Clone) — Portal Web SPMB (`PMB-APP`)
 
-Panduan end-to-end untuk menjalankan **Portal Web SPMB** di server **Linux Docker Production** dengan arsitektur:
-- **100% Aset Offline** (tanpa CDN eksternal — font, ikon, grafik, dan bundle frontend dibundel ke dalam image).
-- **Base Image Up-to-Date & Active LTS** (`node:26-trixie-slim`, `rust:1-slim-trixie`, `debian:trixie-slim` + `libssl3t64`, `postgres:19-alpine`, `redis:8-alpine`).
-- **Standar Lokasi `.env` Root** (`docker-compose.yml` & `.env` sama-sama di folder root proyek; template produksi disalin dari `docker/.env.example`).
-- **Isolasi Port Anti-Konflik** (`postgres` & `redis` terkunci di jaringan internal `data: internal: true` tanpa port host; hanya container `app` yang membuka 1 port bebas `APP_PORT`).
+Panduan end-to-end untuk menjalankan **Portal Web SPMB** di server **Linux Docker Production** **tanpa `git clone` seluruh source code**.
+
+Arsitektur produksi:
+- **Zero-Clone (Pre-Built Image GHCR):** server hanya menyimpan **`docker-compose.yml`**, **`.env`**, dan opsional **`update.sh`** — tidak ada `src/`, `resources/`, `tests/`, `node_modules/`, maupun skrip Windows di server produksi.
+- **100% Aset Offline di Dalam Image:** bundle frontend, font lokal, bahasa Indonesia, dan binary Rust sudah dibundel otomatis oleh GitHub Actions (`.github/workflows/docker-publish.yml`, platform `linux/amd64`).
+- **Base Image Up-to-Date & Active LTS:** `node:26-trixie-slim`, `rust:1-slim-trixie`, `debian:trixie-slim` + `libssl3t64`, `postgres:19-alpine`, `redis:8-alpine`.
+- **Standar Lokasi `.env` Root:** `docker-compose.yml` dan `.env` berada sebaris di folder aplikasi (mis. `/opt/spmb`).
+- **Isolasi Port Anti-Konflik:** `postgres` & `redis` terkunci di jaringan internal `data: internal: true` tanpa port host; hanya container `app` yang membuka 1 port bebas `APP_PORT`.
 
 ---
 
 ## Daftar Isi
 
 1. [Prasyarat Server & Arsitektur Stack](#1-prasyarat-server--arsitektur-stack)
-2. [Clone Repositori di Server Linux](#2-clone-repositori-di-server-linux)
+2. [Ambil Hanya File yang Dibutuhkan Docker (Tanpa `git clone`)](#2-ambil-hanya-file-yang-dibutuhkan-docker-tanpa-git-clone)
 3. [Konfigurasi `.env` (Kendali Penuh Produksi)](#3-konfigurasi-env-kendali-penuh-produksi)
 4. [Siapkan Folder Bind Mount Host & Hak Akses](#4-siapkan-folder-bind-mount-host--hak-akses)
-5. [Validasi, Build & Jalankan Stack](#5-validasi-build--jalankan-stack)
+5. [Validasi, Pull Image & Jalankan Stack](#5-validasi-pull-image--jalankan-stack)
 6. [Migrasi Database, Data Awal & Pengamanan Akun](#6-migrasi-database-data-awal--pengamanan-akun)
 7. [Reverse Proxy HTTPS & SSE Real-Time (NPM / Nginx / Caddy)](#7-reverse-proxy-https--sse-real-time-npm--nginx--caddy)
 8. [Integrasi OpenWA Hybrid (Host / LAN / Publik)](#8-integrasi-openwa-hybrid-host--lan--publik)
-9. [Operasional Harian: Update, Ubah `.env`, Backup & Restore](#9-operasional-harian-update-ubah-env-backup--restore)
-10. [Troubleshooting Cepat](#10-troubleshooting-cepat)
+9. [Operasional Harian: Update, Ubah `.env`, Backup & Rollback](#9-operasional-harian-update-ubah-env-backup--rollback)
+10. [Troubleshooting Cepat & Opsi Build Manual](#10-troubleshooting-cepat--opsi-build-manual)
 
 ---
 
 ## 1. Prasyarat Server & Arsitektur Stack
 
 ### Prasyarat Server Linux
-- **OS:** Ubuntu 24.04 LTS, Debian 12/13, atau distro Linux 64-bit modern.
-- **Perangkat lunak:** `git`, `openssl`, **Docker Engine**, dan **Docker Compose v2** (`docker compose version`).
-- **Spesifikasi minimum disarankan:**
-  - **2 vCPU**, **RAM 2–4 GB**, ruang disk kosong minimal **10 GB** (untuk layer build, berkas pendaftar, dan arsip backup).
-  - Jika RAM VPS **≤ 2 GB**, sangat disarankan menambah **swap 4 GB** terlebih dulu agar tahap kompilasi `cargo build --release` pertama kali tidak kehabisan memori (`exit code 137`):
-    ```bash
-    sudo fallocate -l 4G /swapfile
-    sudo chmod 600 /swapfile
-    sudo mkswap /swapfile
-    sudo swapon /swapfile
-    echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
-    ```
+- **OS:** Ubuntu 24.04 LTS, Debian 12/13, atau distro Linux 64-bit **`linux/amd64`** modern.
+- **Perangkat lunak:** `curl`, `openssl`, **Docker Engine**, dan **Docker Compose v2** (`docker compose version`). *(Tidak perlu `git`, `rust`, atau `node` di server!)*
+- **Spesifikasi minimum disarankan:** **1–2 vCPU**, **RAM 1–2 GB** (jauh lebih ringan karena kompilasi dilakukan di GitHub Actions, bukan di VPS).
 
 ### 5 Container dalam Stack (`docker-compose.yml`)
 
-| Service | Image / Build | Port Host | Jaringan | Peran |
+| Service | Image | Port Host | Jaringan | Peran |
 | --- | --- | --- | --- | --- |
-| `app` | `docker/Dockerfile` (`debian:trixie-slim`) | `${APP_BIND_HOST}:${APP_PORT}` | `default`, `data` | Server web HTTP + Inertia + SSE (`/up` healthcheck) |
-| `queue` | `docker/Dockerfile` (`debian:trixie-slim`) | Tidak ada | `default`, `data` | Worker antrean pengiriman OpenWA & notifikasi asinkron |
-| `scheduler` | `docker/Dockerfile` (`debian:trixie-slim`) | Tidak ada | `default`, `data` | Penjadwalan otomatis (prune notifikasi `02:30` & backup harian) |
+| `app` | `ghcr.io/idath7/pmb-app:<tag>` | `${APP_BIND_HOST}:${APP_PORT}` | `default`, `data` | Server web HTTP + Inertia + SSE (`/up` healthcheck) |
+| `queue` | `ghcr.io/idath7/pmb-app:<tag>` | Tidak ada | `default`, `data` | Worker antrean pengiriman OpenWA & notifikasi asinkron |
+| `scheduler` | `ghcr.io/idath7/pmb-app:<tag>` | Tidak ada | `default`, `data` | Penjadwalan otomatis (prune notifikasi `02:30` & backup harian) |
 | `postgres` | `postgres:19-alpine` | **Tidak ada** | `data` (`internal: true`) | Database PostgreSQL 19 (mount resmi `/var/lib/postgresql`) |
 | `redis` | `redis:8-alpine` | **Tidak ada** | `data` (`internal: true`) | Pub/Sub lonceng notifikasi real-time lintas container |
 
 ---
 
-## 2. Clone Repositori di Server Linux
+## 2. Ambil Hanya File yang Dibutuhkan Docker (Tanpa `git clone`)
+
+Buat satu folder khusus (mis. `/opt/spmb`), lalu unduh **hanya 3 file** yang dibutuhkan:
 
 ```bash
 sudo mkdir -p /opt/spmb
 sudo chown "$USER:$USER" /opt/spmb
-git clone https://github.com/idath7/PMB-APP.git /opt/spmb
 cd /opt/spmb
+
+# Unduh langsung dari GitHub (tanpa clone source code)
+curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/docker-compose.yml -o docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/docker/.env.example -o .env
+curl -fsSL https://raw.githubusercontent.com/idath7/PMB-APP/main/update.sh -o update.sh
 chmod +x update.sh
 ```
+
+> **Jika repositori / package GHCR bersifat privat:**
+> 1. Buat **Personal Access Token (classic)** di GitHub dengan scope `read:packages` (dan bila perlu `repo` untuk `curl`).
+> 2. Login Docker sekali di server:
+>    ```bash
+>    echo "<GITHUB_PAT>" | docker login ghcr.io -u idath7 --password-stdin
+>    ```
+> 3. Atau salin manual 3 file (`docker-compose.yml`, `docker/.env.example` → rename `.env`, dan `update.sh`) lewat SFTP/SCP ke `/opt/spmb`.
 
 ---
 
 ## 3. Konfigurasi `.env` (Kendali Penuh Produksi)
 
-Seluruh konfigurasi produksi disimpan di file standar **`.env` di folder root proyek** (disalin dari template `docker/.env.example`, otomatis diabaikan oleh `.gitignore` serta `.dockerignore`).
-
-### 3.1 Salin template & hasilkan kredensial acak kuat
+### 3.1 Hasilkan kredensial acak kuat
 ```bash
-cp docker/.env.example .env
-
-# 1. Buat APP_KEY berformat resmi Laravel Rust (base64 + 32 byte acak)
+# 1. APP_KEY berformat resmi Laravel Rust (base64 + 32 byte acak)
 echo "APP_KEY=base64:$(openssl rand -base64 32)"
 
-# 2. Buat password PostgreSQL alfanumerik aman (hindari karakter @ : / ? # %)
+# 2. Password PostgreSQL alfanumerik aman (hindari karakter @ : / ? # %)
 echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
 
-# 3. (Opsional, disarankan) Buat password Redis
+# 3. (Opsional, disarankan) Password Redis
 echo "REDIS_PASSWORD=$(openssl rand -hex 24)"
 
 # 4. Cek UID & GID user Linux saat ini
@@ -95,9 +99,13 @@ ss -tlnp | grep ':18080 ' || echo "Port bebas digunakan"
 nano .env
 ```
 
-Minimal wajib mengisi variabel berikut (sesuaikan domain, port, dan path server Anda):
+Isi minimal variabel berikut sesuai server Anda:
 
 ```dotenv
+SPMB_IMAGE=ghcr.io/idath7/pmb-app
+# Gunakan `latest` untuk rilis terbaru, atau kunci versi spesifik mis. 1.27.0
+SPMB_IMAGE_TAG=latest
+SPMB_PULL_POLICY=missing
 CONTAINER_PREFIX=spmb
 DOCKER_RESTART_POLICY=unless-stopped
 TZ=Asia/Jakarta
@@ -108,19 +116,16 @@ APP_KEY=base64:<TEMPEL_APP_KEY_DI_SINI>
 APP_DEBUG=false
 APP_URL=https://spmb.sekolah.sch.id
 
-# Gunakan 127.0.0.1 jika Reverse Proxy (Nginx/Caddy) ada di host yang sama.
-# Gunakan 0.0.0.0 jika Nginx Proxy Manager (NPM) berjalan di container terpisah
-# (batasi port via firewall/UFW agar tidak diakses langsung dari internet).
+# 127.0.0.1 jika Nginx/Caddy di host yang sama; 0.0.0.0 jika NPM di container terpisah
 APP_BIND_HOST=0.0.0.0
 APP_PORT=18080
 CONTAINER_PORT=8080
 TRUSTED_PROXIES=127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1
 
-# Samakan dengan hasil `id -u` dan `id -g` (umumnya 1000)
 SPMB_UID=1000
 SPMB_GID=1000
 
-# Path absolut Linux untuk seluruh data persisten (WAJIB diisi)
+# Path absolut Linux untuk data persisten (WAJIB diisi)
 SPMB_STORAGE_DIR=/srv/spmb/storage
 SPMB_PG_DATA_DIR=/srv/spmb/postgres
 SPMB_REDIS_DATA_DIR=/srv/spmb/redis
@@ -142,8 +147,8 @@ REDIS_URL=
 ```
 
 > **Peringatan Penting:**
-> - **Jangan mengganti `APP_KEY`** setelah sistem berjalan di produksi karena dipakai untuk enkripsi token QR dan API key OpenWA. Bila perlu rotasi kunci, isi kunci lama di `APP_PREVIOUS_KEYS`.
-> - Jika `REDIS_PASSWORD` diisi dan `REDIS_URL` dikosongkan, `docker-compose.yml` otomatis merangkai `REDIS_URL` berautentikasi. Container hanya berhenti (*fail-fast*) bila Anda menulis `REDIS_URL=redis://redis:6379` secara manual tanpa menyertakan password.
+> - **Jangan mengganti `APP_KEY`** setelah sistem berjalan di produksi (dipakai untuk enkripsi token QR & API key OpenWA). Untuk rotasi kunci, isi kunci lama di `APP_PREVIOUS_KEYS`.
+> - Bila `REDIS_PASSWORD` diisi dan `REDIS_URL` dikosongkan, `docker-compose.yml` otomatis merangkai URL Redis berautentikasi. Container berhenti (*fail-fast*) hanya bila `REDIS_URL=redis://redis:6379` ditulis manual tanpa sandi.
 
 ---
 
@@ -156,30 +161,28 @@ sudo mkdir -p "$SPMB_STORAGE_DIR" "$SPMB_PG_DATA_DIR" "$SPMB_REDIS_DATA_DIR" "$S
 sudo chown -R "${SPMB_UID:-1000}:${SPMB_GID:-1000}" "$SPMB_STORAGE_DIR" "$SPMB_BACKUPS_DIR"
 ```
 
-> **Catatan kepemilikan folder:**
-> - **Jangan** mengubah kepemilikan `$SPMB_PG_DATA_DIR` dan `$SPMB_REDIS_DATA_DIR` ke `SPMB_UID` — PostgreSQL 19 dan Redis 8 mengelola UID internalnya sendiri di `/var/lib/postgresql` (cluster otomatis dibuat di `<SPMB_PG_DATA_DIR>/19/docker`, ramah `pg_upgrade --link` ke PG 20+) dan `/data`.
-> - `$SPMB_BACKUPS_DIR` di-mount ke `/backups` (di `postgres`) **dan** `/app/storage/app/private/backups` (di `app`, `queue`, `scheduler`), sehingga backup dari `./update.sh` dan Panel Admin `/admin/backups` otomatis menyatu.
+> **Catatan kepemilikan folder:** Jangan ubah kepemilikan `$SPMB_PG_DATA_DIR` dan `$SPMB_REDIS_DATA_DIR` ke `SPMB_UID`; PostgreSQL 19 & Redis 8 mengelola UID internalnya sendiri.
 
 ---
 
-## 5. Validasi, Build & Jalankan Stack
+## 5. Validasi, Pull Image & Jalankan Stack
 
 ```bash
 # 1. Validasi seluruh variabel wajib & sintaks docker-compose.yml
 docker compose config > /dev/null && echo "Konfigurasi Compose valid!"
 
-# 2. Build image & jalankan seluruh 5 container di background
-# (Build pertama kali memakan waktu ±5-10 menit untuk Rust release & aset Vite offline)
-docker compose up -d --build
+# 2. Unduh image siap pakai (tanpa compile di server — selesai dalam hitungan detik!)
+docker compose pull
 
-# 3. Cek status seluruh container hingga Up / healthy
+# 3. Jalankan seluruh 5 container
+docker compose up -d
+
+# 4. Cek status container hingga Up / healthy
 docker compose ps
 
-# 4. Uji endpoint healthcheck internal
+# 5. Uji healthcheck internal
 curl -i "http://127.0.0.1:${APP_PORT}/up"
 ```
-
-Pastikan respons `curl` mengembalikan **`HTTP/1.1 200 OK`**.
 
 ---
 
@@ -199,25 +202,16 @@ Seeder bawaan (`database/seeders/mod.rs`) membuat 3 akun awal dengan sandi **`pa
 - `admin@spmb.local` — Admin SPMB
 - `verifikator@spmb.local` — Verifikator Berkas
 
-**Langkah wajib segera setelah online:**
-1. Buka `https://spmb.sekolah.sch.id/panitia/auth` dan login sebagai `superadmin@spmb.local`.
-2. **Ganti kata sandi** melalui menu **Profil** (pojok kanan atas).
-3. Buka **Akun Panitia** untuk mengubah atau menonaktifkan akun contoh (`admin@spmb.local`, `verifikator@spmb.local`) dan membuat akun panitia resmi sekolah.
-4. Lengkapi identitas sekolah, logo, tema, serta pengaturan **OpenWA** di menu **Pengaturan**.
+Segera login di `https://spmb.sekolah.sch.id/panitia/auth`, **ganti sandi** melalui menu **Profil**, lalu sesuaikan atau nonaktifkan akun contoh melalui **Akun Panitia**.
 
 ---
 
 ## 7. Reverse Proxy HTTPS & SSE Real-Time (NPM / Nginx / Caddy)
 
 ### A. Nginx Proxy Manager (NPM)
-1. **Tab Details:**
-   - **Domain Names:** `spmb.sekolah.sch.id`
-   - **Scheme:** `http`
-   - **Forward Hostname / IP:** IP host server atau `host.docker.internal` (sesuai jaringan Docker NPM Anda)
-   - **Forward Port:** `<APP_PORT>` (sesuai `.env`, mis. `18080`)
-   - Aktifkan **Block Common Exploits**.
-2. **Tab SSL:** pilih Let's Encrypt, aktifkan **Force SSL**, **HTTP/2 Support**, dan **HSTS Enabled**.
-3. **Tab Advanced → Custom Nginx Configuration** *(wajib agar lonceng notifikasi SSE real-time tidak dibuffer)*:
+1. **Tab Details:** Scheme `http`, Forward Hostname/IP ke host server (atau `host.docker.internal`), Forward Port ke `<APP_PORT>` sesuai `.env`, aktifkan **Block Common Exploits**.
+2. **Tab SSL:** Let's Encrypt, **Force SSL**, **HTTP/2 Support**, **HSTS Enabled**.
+3. **Tab Advanced → Custom Nginx Configuration** *(agar lonceng notifikasi SSE real-time tidak dibuffer)*:
 
 ```nginx
 location ~ ^/(admin|portal)/notifications/stream$ {
@@ -235,77 +229,55 @@ location ~ ^/(admin|portal)/notifications/stream$ {
 }
 ```
 
-### B. Nginx Native & Caddy + Hybrid API Whitelist
-Konfigurasi lengkap untuk **Nginx native**, **Caddy**, serta penguncian integrasi API ekosistem mandiri (`API_CORS_ALLOWED_ORIGINS` & `API_ALLOWED_CIDRS`) tersedia di [`docker/REVERSE_PROXY_SSE.md`](../docker/REVERSE_PROXY_SSE.md).
-
-> **Aturan Keamanan Reverse Proxy:**
-> - **Jangan** menambahkan `proxy_hide_header Content-Security-Policy;` atau `proxy_hide_header X-Frame-Options;` agar proteksi anti-embedding (`X-Frame-Options: DENY`, `frame-ancestors 'none'`, `object-src 'none'`) tetap bekerja.
-> - Pastikan subnet Docker reverse proxy tercatat di `TRUSTED_PROXIES` pada `.env` agar IP klien asli terbaca di `audit_logs` dan `API_ALLOWED_CIDRS`.
+### B. Nginx Native, Caddy & Hybrid API Whitelist
+Panduan lengkap tersedia di [`docker/REVERSE_PROXY_SSE.md`](../docker/REVERSE_PROXY_SSE.md). Pastikan reverse proxy **tidak menghapus** header `Content-Security-Policy` atau `X-Frame-Options`, dan subnet Docker proxy tercatat di `TRUSTED_PROXIES` pada `.env`.
 
 ---
 
 ## 8. Integrasi OpenWA Hybrid (Host / LAN / Publik)
 
-Container `app`, `queue`, dan `scheduler` sudah dibekali `extra_hosts: host.docker.internal:host-gateway`:
-- **OpenWA di host Linux yang sama:** atur URL di **Panel Admin → Pengaturan** ke `http://host.docker.internal:<PORT_OPENWA>`.
-- **OpenWA di mesin LAN lain:** atur ke `http://192.168.x.x:<PORT_OPENWA>`.
-- **OpenWA di domain publik HTTPS:** atur ke `https://wa.domain-anda.sch.id`.
-- Klik tombol **Uji Koneksi** di halaman **Pengaturan** untuk memverifikasi konektivitas dari container.
+Container `app`, `queue`, dan `scheduler` sudah membawa `extra_hosts: host.docker.internal:host-gateway`:
+- OpenWA di host Linux sama → `http://host.docker.internal:<PORT_OPENWA>`
+- OpenWA di LAN → `http://192.168.x.x:<PORT_OPENWA>`
+- OpenWA publik HTTPS → `https://wa.domain-anda.sch.id`
 
-> *Catatan:* Variabel `OPENWA_BASE_URL` dan `OPENWA_API_KEY` di `.env` hanya berfungsi sebagai **fallback** bila kolom di database (Panel Admin → Pengaturan) masih kosong.
+Atur langsung di **Panel Admin → Pengaturan** lalu klik **Uji Koneksi**. (`OPENWA_BASE_URL` dan `OPENWA_API_KEY` di `.env` hanya fallback bila kolom di database kosong.)
 
 ---
 
-## 9. Operasional Harian: Update, Ubah `.env`, Backup & Restore
+## 9. Operasional Harian: Update, Ubah `.env`, Backup & Rollback
 
-### 9.1 Update Aplikasi via Terminal Updater Interaktif (`./update.sh`)
+### 9.1 Update Tanpa Git (`./update.sh`)
 ```bash
 cd /opt/spmb
 ./update.sh
 ```
-Atau jalankan langsung via flag CLI:
-- `./update.sh --smart` — **Smart Update**: `git pull --ff-only`, otomatis buat backup PostgreSQL `.sql.gz` (rotasi 10 berkas terbaru) bila ada migrasi baru, klasifikasi perubahan cerdas (`DOCS_ONLY` tanpa restart / `COMPOSE_ONLY` `up -d` / `REBUILD_APP` `up -d --build`), jalankan `spmb migrate --force`, lalu tunggu `/up` sehat.
-- `./update.sh --pull-only` — hanya menarik kode terbaru dari Git.
-- `./update.sh --apply-env` — menerapkan perubahan `.env` (`up -d`).
-- `./update.sh --rebuild` — build ulang paksa + migrasi (tambahkan `--rebuild-no-cache` bila ingin build bersih tanpa cache).
-- `./update.sh --backup` — buat backup manual `pg_dump` (`.sql.gz`) ke `$SPMB_BACKUPS_DIR`.
-- `./update.sh --rollback` — rollback aman ke commit terakhir yang sehat (dengan konfirmasi ketik `ROLLBACK`).
-- `./update.sh --status` — tampilkan branch/commit Git, versi aplikasi, dan status semua container.
+Atau via flag langsung:
+- `./update.sh --smart` — pull image terbaru, otomatis backup PostgreSQL `.sql.gz` (rotasi 10 berkas) bila ada image baru, simpan jejak image sebelumnya, jalankan `up -d`, `spmb migrate --force`, lalu tunggu `/up` sehat.
+- `./update.sh --pull-only` — hanya `docker compose pull` tanpa menyentuh container.
+- `./update.sh --apply-env` — terapkan perubahan `.env` (`docker compose up -d`).
+- `./update.sh --pin-tag 1.27.0` — pindah/kunci ke versi image spesifik.
+- `./update.sh --backup` — backup manual `pg_dump` `.sql.gz` ke `$SPMB_BACKUPS_DIR`.
+- `./update.sh --rollback` — rollback aman ke digest/tag image sebelumnya (dengan konfirmasi ketik `ROLLBACK`).
+- `./update.sh --status` — tampilkan versi aktif, image digest, dan status seluruh container.
 
 ### 9.2 Mengubah Konfigurasi `.env`
-- **Jangan** memakai `docker compose restart` karena tidak membaca ulang perubahan `.env`.
-- Jalankan `./update.sh --apply-env` atau:
-  ```bash
-  docker compose up -d
-  ```
-- Khusus bila mengubah `SPMB_UID` atau `SPMB_GID`, wajib sertakan `--build`:
-  ```bash
-  docker compose up -d --build
-  ```
-
-### 9.3 Backup & Pemulihan Database
-- **Panel Admin (Direkomendasikan):** buka **Sistem → Backup Database (`/admin/backups`)** untuk membuat backup manual, mengatur jadwal backup otomatis harian + retensi (dieksekusi container `scheduler`), mengunduh `.sql.gz`, atau melakukan **Restore Web khusus Super Admin** (otomatis membuat backup darurat `spmb-prerestore-*.sql.gz` + transaksi atomik).
-- **CLI di Server:**
-  ```bash
-  # Backup via aplikasi (Native Rust SQL Dump .sql.gz)
-  docker compose exec app spmb db:backup
-
-  # Backup via pg_dump container postgres
-  ./update.sh --backup
-
-  # Akses psql langsung tanpa membuka port host 5432
-  docker compose exec postgres psql -U spmb -d spmb
-  ```
+**Jangan** memakai `docker compose restart` (tidak memuat ulang `.env`). Gunakan `./update.sh --apply-env` atau `docker compose up -d`.
 
 ---
 
-## 10. Troubleshooting Cepat
+## 10. Troubleshooting Cepat & Opsi Build Manual
 
 | Gejala | Penyebab & Solusi |
 | --- | --- |
-| Build Rust gagal dengan **`exit code 137`** | RAM server habis saat kompilasi release → tambahkan swap 4 GB (lihat [Bagian 1](#1-prasyarat-server--arsitektur-stack)) lalu jalankan ulang `up -d --build`. |
-| Container `app`/`queue`/`scheduler` keluar dengan error **`REDIS_PASSWORD`** | `REDIS_PASSWORD` diisi di `.env`, tetapi `REDIS_URL` belum menyertakan sandi → set `REDIS_URL=redis://:<password>@redis:6379` lalu jalankan `docker compose up -d`. |
-| Error `Permission denied` saat unggah berkas atau membuat backup | Pemilik folder `$SPMB_STORAGE_DIR` / `$SPMB_BACKUPS_DIR` berbeda dengan `SPMB_UID:SPMB_GID` → jalankan `sudo chown -R "${SPMB_UID}:${SPMB_GID}" "$SPMB_STORAGE_DIR" "$SPMB_BACKUPS_DIR"`, dan `up -d --build` bila UID/GID diubah. |
-| Mengubah `POSTGRES_PASSWORD` di `.env` lalu gagal konek DB | Image PostgreSQL hanya menerapkan `POSTGRES_PASSWORD` saat folder data kosong (`initdb` pertama) → perbarui password di DB terlebih dulu: `docker compose exec postgres psql -U spmb -d spmb -c "ALTER ROLE spmb WITH PASSWORD 'password_baru';"` lalu samakan di `.env` dan jalankan `up -d`. |
-| Lonceng notifikasi tidak tampil *live* di balik proxy | Pastikan blok `location ~ ^/(admin\|portal)/notifications/stream$` dengan `proxy_buffering off;` aktif di NPM/Nginx, atau cek log: `docker compose logs -f --tail=100 app queue`. |
-| Melihat log real-time seluruh layanan | `docker compose logs -f --tail=100 app queue scheduler` |
+| `docker compose pull` gagal **`denied` / `unauthorized`** | Package GHCR masih privat → ubah visibilitas package di GitHub ke Public, atau jalankan `docker login ghcr.io` dengan PAT (`read:packages`). |
+| Container `app`/`queue`/`scheduler` berhenti dengan error **`REDIS_PASSWORD`** | `REDIS_URL` ditulis manual tanpa sandi → kosongkan `REDIS_URL=` di `.env` atau sertakan sandi (`redis://:<password>@redis:6379`), lalu `docker compose up -d`. |
+| `Permission denied` saat unggah berkas / backup | Samakan pemilik folder: `sudo chown -R "${SPMB_UID}:${SPMB_GID}" "$SPMB_STORAGE_DIR" "$SPMB_BACKUPS_DIR"`. |
+| Ubah `POSTGRES_PASSWORD` lalu gagal konek DB | Hanya aktif saat `initdb` pertama → ubah lewat SQL: `docker compose exec postgres psql -U spmb -d spmb -c "ALTER ROLE spmb WITH PASSWORD 'password_baru';"` lalu samakan `.env` dan `docker compose up -d`. |
+| Melihat log real-time | `docker compose logs -f --tail=100 app queue scheduler` |
+
+### Opsi Build Manual dari Source (Hanya Jika Dibutuhkan)
+Bila Anda sengaja ingin mengompilasi image sendiri tanpa GHCR (membutuhkan repositori source lengkap + RAM/swap cukup):
+```bash
+docker compose -f docker-compose.yml -f docker/docker-compose.build.yml up -d --build
+```
