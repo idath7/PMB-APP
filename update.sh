@@ -781,49 +781,98 @@ write_generated_env_file() {
     [[ "$src_tmp" == .env.template.tmp.* ]] && rm -f "$src_tmp"
   else
     cat > "$out_tmp" <<EOF
+# ==============================================================================
+# Portal Web SPMB — Konfigurasi Environment Produksi Docker
+# ==============================================================================
+# • Perubahan .env aktif lewat: ./update.sh --apply-env  (atau: docker compose up -d)
+# • JANGAN pakai 'docker compose restart' (tidak membaca ulang .env).
+# • JANGAN commit file .env ke Git.
+# ==============================================================================
+
+
+# ------------------------------------------------------------------------------
+# 1. Image Docker & Identitas Container
+# ------------------------------------------------------------------------------
 SPMB_IMAGE=ghcr.io/idath7/pmb-app
 SPMB_IMAGE_TAG=latest
 SPMB_PULL_POLICY=missing
+
 CONTAINER_PREFIX=spmb
 DOCKER_RESTART_POLICY=unless-stopped
 TZ=Asia/Jakarta
 
+
+# ------------------------------------------------------------------------------
+# 2. Aplikasi Utama & Mode Multi-Domain
+# ------------------------------------------------------------------------------
 APP_NAME="Portal SPMB"
 APP_ENV=production
-APP_KEY=${app_key}
-APP_PREVIOUS_KEYS=
 APP_DEBUG=false
-APP_URL=${app_url}
 APP_LOCALE=id
 APP_FALLBACK_LOCALE=id
 BCRYPT_ROUNDS=12
 
+APP_KEY=${app_key}
+APP_PREVIOUS_KEYS=
+
+# Biarkan 'http://localhost' (tanpa port) untuk mode fleksibel multi-domain & IP.
+APP_URL=${app_url}
+
+
+# ------------------------------------------------------------------------------
+# 3. Logging
+# ------------------------------------------------------------------------------
 LOG_CHANNEL=stderr
 LOG_LEVEL=info
 LOG_FORMAT=text
 
+
+# ------------------------------------------------------------------------------
+# 4. Port & Akses Reverse Proxy
+# ------------------------------------------------------------------------------
 APP_BIND_HOST=${bind_host}
 APP_PORT=${app_port}
+
 CONTAINER_HOST=0.0.0.0
 CONTAINER_PORT=8080
-TRUSTED_PROXIES=127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1
 
+TRUSTED_PROXIES=127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1
+TRUSTED_HOSTS=
+SESSION_SECURE_COOKIE=
+
+
+# ------------------------------------------------------------------------------
+# 5. Hak Akses & Lokasi Folder Data
+# ------------------------------------------------------------------------------
 SPMB_UID=${spmb_uid}
 SPMB_GID=${spmb_gid}
+
 SPMB_STORAGE_DIR=./data/storage
 SPMB_PG_DATA_DIR=./data/postgres
 SPMB_REDIS_DATA_DIR=./data/redis
 SPMB_BACKUPS_DIR=./data/backups
 
+
+# ------------------------------------------------------------------------------
+# 6. Database PostgreSQL 19 (Terisolasi — Tanpa Port Host)
+# ------------------------------------------------------------------------------
 POSTGRES_DB=spmb
 POSTGRES_USER=spmb
 POSTGRES_PASSWORD=${pg_pass}
 POSTGRES_TZ=Asia/Jakarta
 DB_MAX_CONNECTIONS=20
 
+
+# ------------------------------------------------------------------------------
+# 7. Redis 8 (Terisolasi — Tanpa Port Host)
+# ------------------------------------------------------------------------------
 REDIS_PASSWORD=${redis_pass}
 REDIS_URL=
 
+
+# ------------------------------------------------------------------------------
+# 8. Session, Cache, Queue & Notifikasi Real-Time
+# ------------------------------------------------------------------------------
 SESSION_DRIVER=database
 CACHE_STORE=database
 QUEUE_CONNECTION=database
