@@ -4,6 +4,26 @@ on:
     push:
         branches: [main]
         tags: ['v*']
+        # Only rebuild the image when inputs copied into docker/Dockerfile change.
+        # (GitHub Actions bypasses `paths` on tag pushes, so v* releases always publish.
+        # Run workflow_dispatch manually if you only edit this workflow YAML.)
+        paths:
+            - 'src/**'
+            - 'resources/**'
+            - 'public/**'
+            - 'database/**'
+            - 'lang/**'
+            - 'Cargo.toml'
+            - 'Cargo.lock'
+            - 'build.rs'
+            - 'CHANGELOG.md'
+            - 'package.json'
+            - 'package-lock.json'
+            - '.npmrc'
+            - 'vite.config.ts'
+            - 'tsconfig.json'
+            - 'docker/Dockerfile'
+            - '.dockerignore'
     workflow_dispatch:
 
 permissions:
@@ -12,7 +32,7 @@ permissions:
 
 concurrency:
     group: docker-publish-${{ github.ref }}
-    cancel-in-progress: false
+    cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
     build-and-push:

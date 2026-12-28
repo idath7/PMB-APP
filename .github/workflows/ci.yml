@@ -3,6 +3,9 @@ name: CI
 on:
     push:
         branches: [main, master, 0.x]
+        paths-ignore:
+            - 'README.md'
+            - 'docs/**'
     pull_request:
 
 permissions:
@@ -10,7 +13,7 @@ permissions:
 
 concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
-    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    cancel-in-progress: true
 
 jobs:
     rust:

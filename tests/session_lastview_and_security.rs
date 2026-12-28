@@ -370,6 +370,15 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
         ".dockerignore must not exclude CHANGELOG.md or lang/"
     );
 
+    let docker_publish_yml = std::fs::read_to_string(".github/workflows/docker-publish.yml")?;
+    assert!(
+        docker_publish_yml.contains("paths:")
+            && docker_publish_yml.contains("'src/**'")
+            && docker_publish_yml.contains("'docker/Dockerfile'")
+            && docker_publish_yml.contains("cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}"),
+        "docker-publish.yml must filter image-relevant paths and cancel stale main builds"
+    );
+
     // 3. Verify lang/id.json parses cleanly as JSON object
     let lang_json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string("lang/id.json")?)?;
     assert!(lang_json.is_object());
