@@ -50,7 +50,7 @@ export function CustomizerDrawer({
                 type="button"
                 onClick={() => setOpen((prev) => !prev)}
                 aria-label="Pengaturan Tampilan"
-                className={`fixed top-[200px] right-0 z-40 flex h-[48px] w-[48px] cursor-pointer items-center justify-center rounded-l-full bg-[#01a9ac] text-white shadow-lg transition-all duration-300 ease-in-out hover:bg-[#018e91] sm:h-[52px] sm:w-[52px] ${
+                className={`spmb-fixed-right fixed top-[200px] right-0 z-40 flex h-[48px] w-[48px] cursor-pointer items-center justify-center rounded-l-full bg-[#01a9ac] text-white shadow-lg transition-[transform,opacity,background-color] duration-300 ease-in-out hover:bg-[#018e91] sm:h-[52px] sm:w-[52px] ${
                     open ? 'pointer-events-none translate-x-full opacity-0' : 'translate-x-0 opacity-100'
                 }`}
             >
@@ -68,7 +68,7 @@ export function CustomizerDrawer({
 
             <aside
                 aria-label="Pengaturan Tampilan"
-                className={`fixed top-[58px] right-0 z-40 flex h-[calc(100vh-58px)] w-[360px] max-w-[90vw] flex-col border-l-2 border-[#303549]/30 bg-[var(--surface-card)] text-[var(--text-primary)] shadow-2xl transition-transform duration-500 ease-in-out ${
+                className={`spmb-fixed-right fixed top-[58px] right-0 z-40 flex h-[calc(100vh-58px)] w-[360px] max-w-[90vw] flex-col border-l-2 border-[#303549]/30 bg-[var(--surface-card)] text-[var(--text-primary)] shadow-2xl transition-transform duration-500 ease-in-out ${
                     open ? 'translate-x-0' : 'translate-x-full'
                 }`}
             >

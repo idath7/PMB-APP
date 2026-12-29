@@ -65,7 +65,7 @@ export function BackToTopButton({ threshold = 280 }: BackToTopButtonProps) {
             title="Kembali ke atas"
             tabIndex={visible ? 0 : -1}
             aria-hidden={!visible}
-            className={`spmb-back-to-top group fixed right-4 bottom-5 z-30 flex h-[46px] w-[46px] cursor-pointer items-center justify-center rounded-full border border-[var(--border-default)] bg-[var(--surface-card)]/95 text-[#01a9ac] shadow-lg backdrop-blur-md transition-all duration-300 ease-out hover:-translate-y-0.5 hover:border-[#01a9ac] hover:bg-[#01a9ac] hover:text-white hover:shadow-xl sm:right-6 sm:bottom-6 sm:h-[50px] sm:w-[50px] print:hidden ${
+            className={`spmb-back-to-top spmb-fixed-right group fixed right-4 bottom-5 z-30 flex h-[46px] w-[46px] cursor-pointer items-center justify-center rounded-full border border-[var(--border-default)] bg-[var(--surface-card)]/95 text-[#01a9ac] shadow-lg backdrop-blur-md transition-[transform,opacity,background-color,color,border-color,box-shadow] duration-300 ease-out hover:-translate-y-0.5 hover:border-[#01a9ac] hover:bg-[#01a9ac] hover:text-white hover:shadow-xl sm:right-6 sm:bottom-6 sm:h-[50px] sm:w-[50px] print:hidden ${
                 visible ? 'translate-y-0 scale-100 opacity-100' : 'pointer-events-none translate-y-3 scale-90 opacity-0'
             }`}
         >

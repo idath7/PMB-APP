@@ -2,6 +2,14 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.33.4] - 2026-12-29
+
+### Diperbaiki
+- **Penghilangan Pergeseran Tata Letak (*Layout Shift*) & Kedipan Saat Modal/Popup Dibuka dan Ditutup:**
+  - Memisahkan siklus penguncian gulir (`useLayoutEffect` berdasarkan `mounted`) dari listener tombol `Escape` pada `AppModal` sehingga penutupan modal tidak lagi melepas-dan-mengunci ulang scrollbar dua kali selama animasi fade-out `200ms`.
+  - Menambahkan kompensasi lebar scrollbar presisi (`window.innerWidth - document.documentElement.clientWidth`) secara sinkron pada `body` serta elemen `fixed` (navbar atas, tombol pengaturan tampilan, tombol kembali ke atas, dan widget helpdesk) sehingga tampilan halaman tidak lagi bergeser ke kanan/kiri saat modal dibuka maupun ditutup.
+  - Mempertahankan isi teks `ConfirmDialog` selama animasi penutupan berlangsung agar tinggi dialog konfirmasi tidak langsung menyusut sebelum selesai memudar.
+
 ## [1.33.3] - 2026-12-29
 
 ### Diperbaiki

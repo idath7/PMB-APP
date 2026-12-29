@@ -98,7 +98,7 @@ export function PortalHelpdeskWidget({
     return (
         <div
             ref={containerRef}
-            className="fixed right-4 bottom-4 z-30 flex flex-col items-end gap-3 sm:right-6 sm:bottom-6 print:hidden"
+            className="spmb-fixed-right fixed right-4 bottom-4 z-30 flex flex-col items-end gap-3 sm:right-6 sm:bottom-6 print:hidden"
         >
             {/* Interactive Helpdesk Popover */}
             {panelPresence.mounted && (

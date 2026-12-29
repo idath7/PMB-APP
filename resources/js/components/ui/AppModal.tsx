@@ -1,8 +1,10 @@
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useAnimatedPresence } from '../../hooks/useAnimatedPresence';
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 type ModalSize = 'sm' | 'md' | 'lg' | 'xl';
 
@@ -13,9 +15,12 @@ const SIZE_CLASSES: Record<ModalSize, string> = {
     xl: 'max-w-4xl',
 };
 
-// Tracks stacked modals so Escape only closes the topmost modal and body scroll stays locked properly.
+// Tracks stacked modals so Escape only closes the topmost modal and scroll lock
+// compensates exact scrollbar width with zero layout shift on open/close.
 const openModalStack: string[] = [];
+let savedHtmlOverflow: string | null = null;
 let savedBodyOverflow: string | null = null;
+let savedBodyPaddingRight: string | null = null;
 
 interface AppModalProps {
     open: boolean;
@@ -54,17 +59,57 @@ export function AppModal({
         onCloseRef.current = onClose;
     }, [onClose]);
 
-    useEffect(() => {
-        if (!mounted) return;
+    // Lock root scroll synchronously for the full mounted lifecycle (including close animation)
+    // and compensate exact scrollbar width so page content & fixed headers never shift.
+    useIsomorphicLayoutEffect(() => {
+        if (!mounted || typeof document === 'undefined') return;
 
         if (openModalStack.length === 0) {
+            const docEl = document.documentElement;
+            const sbw = Math.max(0, window.innerWidth - docEl.clientWidth);
+            savedHtmlOverflow = docEl.style.overflow;
             savedBodyOverflow = document.body.style.overflow;
+            savedBodyPaddingRight = document.body.style.paddingRight;
+
+            const currentBodyPr = Number.parseFloat(window.getComputedStyle(document.body).paddingRight) || 0;
+            docEl.style.setProperty('--spmb-scrollbar-comp', `${sbw}px`);
+            docEl.setAttribute('data-modal-open', 'true');
+            docEl.style.overflow = 'hidden';
             document.body.style.overflow = 'hidden';
+            if (sbw > 0) {
+                document.body.style.paddingRight = `${currentBodyPr + sbw}px`;
+            }
         }
         openModalStack.push(modalId);
 
+        return () => {
+            const idx = openModalStack.lastIndexOf(modalId);
+            if (idx !== -1) openModalStack.splice(idx, 1);
+            if (openModalStack.length === 0) {
+                const docEl = document.documentElement;
+                docEl.removeAttribute('data-modal-open');
+                docEl.style.removeProperty('--spmb-scrollbar-comp');
+                if (savedHtmlOverflow !== null) {
+                    docEl.style.overflow = savedHtmlOverflow;
+                    savedHtmlOverflow = null;
+                }
+                if (savedBodyOverflow !== null) {
+                    document.body.style.overflow = savedBodyOverflow;
+                    savedBodyOverflow = null;
+                }
+                if (savedBodyPaddingRight !== null) {
+                    document.body.style.paddingRight = savedBodyPaddingRight;
+                    savedBodyPaddingRight = null;
+                }
+            }
+        };
+    }, [mounted, modalId]);
+
+    useEffect(() => {
+        if (!mounted || !open || !closeOnEscape) return;
+
         function handleKeyDown(event: KeyboardEvent) {
-            if (event.key !== 'Escape' || !open || !closeOnEscape || event.defaultPrevented) return;
+            if (event.key !== 'Escape' || event.defaultPrevented) return;
             // Let nested popovers (CustomSelect / DateInput) consume Escape first
             if (document.querySelector('[data-spmb-popover="open"]')) return;
             // Only the topmost modal responds to Escape
@@ -75,12 +120,6 @@ export function AppModal({
         window.addEventListener('keydown', handleKeyDown);
         return () => {
             window.removeEventListener('keydown', handleKeyDown);
-            const idx = openModalStack.lastIndexOf(modalId);
-            if (idx !== -1) openModalStack.splice(idx, 1);
-            if (openModalStack.length === 0 && savedBodyOverflow !== null) {
-                document.body.style.overflow = savedBodyOverflow;
-                savedBodyOverflow = null;
-            }
         };
     }, [mounted, open, closeOnEscape, modalId]);
 

@@ -42,6 +42,7 @@ const VARIANT_STYLES: Record<
 };
 
 export function ConfirmProvider({ children }: { children: ReactNode }) {
+    const [open, setOpen] = useState(false);
     const [request, setRequest] = useState<ConfirmOptions | null>(null);
     const resolverRef = useRef<((value: boolean) => void) | null>(null);
 
@@ -49,13 +50,14 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         return new Promise<boolean>((resolve) => {
             resolverRef.current = resolve;
             setRequest(options);
+            setOpen(true);
         });
     }, []);
 
     const settle = useCallback((result: boolean) => {
         const resolve = resolverRef.current;
         resolverRef.current = null;
-        setRequest(null);
+        setOpen(false);
         resolve?.(result);
     }, []);
 
@@ -72,7 +74,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         <ConfirmContext.Provider value={confirm}>
             {children}
             <AppModal
-                open={request !== null}
+                open={open}
                 onClose={() => settle(false)}
                 title={request?.title ?? 'Konfirmasi Tindakan'}
                 size="sm"

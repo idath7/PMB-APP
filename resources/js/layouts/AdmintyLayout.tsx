@@ -337,7 +337,7 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
 
             {/* Top Navbar — Exact Adminty 58px fixed bar */}
             <header
-                className={`fixed top-0 left-0 z-40 flex h-[58px] w-full items-center transition-colors ${
+                className={`spmb-fixed-bar fixed top-0 left-0 z-40 flex h-[58px] w-full items-center transition-colors ${
                     isDarkHeader ? 'bg-[#404E67] text-white' : 'bg-[var(--surface-navbar)] text-[var(--text-navbar)]'
                 }`}
                 style={{ boxShadow: 'var(--shadow-navbar)' }}

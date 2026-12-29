@@ -246,6 +246,15 @@ body {
     animation: spmb-modal-static-pulse 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Zero-shift scrollbar compensation for fixed headers and right-anchored controls while any modal is open */
+html[data-modal-open='true'] .spmb-fixed-bar {
+    padding-right: var(--spmb-scrollbar-comp, 0px);
+}
+
+html[data-modal-open='true'] .spmb-fixed-right {
+    margin-right: var(--spmb-scrollbar-comp, 0px);
+}
+
 /* Adminty v3.6.0 Reference Motion & Scrollbar Helpers (100% Local CSS) */
 @keyframes spmb-adminty-spin {
     from {
