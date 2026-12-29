@@ -301,6 +301,10 @@ fn normalize_slide_theme(raw: Option<&str>) -> String {
         "navy" => "navy",
         "emerald" => "emerald",
         "warm" => "warm",
+        "royal" => "royal",
+        "crimson" => "crimson",
+        "ocean" => "ocean",
+        "gold" => "gold",
         _ => "teal",
     }
     .to_owned()

@@ -117,6 +117,45 @@ async fn admin_portal_manager_manages_slides_banners_images_and_blocks_admin_cta
     assert_eq!(served_slide.header("content-type"), Some("image/png"));
     assert_eq!(served_slide.header("x-content-type-options"), Some("nosniff"));
 
+    // 3b. Extended Hero Slide template themes (royal/crimson/ocean/gold) persist cleanly & unknown falls back to teal
+    for theme in ["royal", "crimson", "ocean", "gold"] {
+        let title = format!("Slide Template {theme}");
+        app.post("/admin/portal-manager/slides")
+            .acting_as(&admin)
+            .json(json!({
+                "badge": "Template Siap Pakai",
+                "title": title,
+                "subtitle": "Dapat disesuaikan teks, tombol, dan fotonya.",
+                "cta_primary_label": "Daftar Sekarang",
+                "cta_primary_url": "/daftar",
+                "theme_preset": theme,
+                "is_active": true
+            }))
+            .await
+            .assert_redirect_to("/admin/portal-manager");
+
+        let saved = PortalSlide::query()
+            .filter(PortalSlide::title.eq(format!("Slide Template {theme}")))
+            .first_or_fail()
+            .await?;
+        assert_eq!(saved.theme_preset, theme);
+    }
+
+    app.post("/admin/portal-manager/slides")
+        .acting_as(&admin)
+        .json(json!({
+            "title": "Slide Tema Fallback",
+            "theme_preset": "unknown-theme",
+            "is_active": true
+        }))
+        .await
+        .assert_redirect_to("/admin/portal-manager");
+    let fallback_slide = PortalSlide::query()
+        .filter(PortalSlide::title.eq("Slide Tema Fallback"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(fallback_slide.theme_preset, "teal");
+
     // 4. Create valid Promo Banner & upload local PNG image
     app.post("/admin/portal-manager/banners")
         .acting_as(&admin)

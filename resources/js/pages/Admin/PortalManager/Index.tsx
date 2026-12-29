@@ -1,5 +1,6 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import {
+    ArrowRight,
     Calendar,
     CheckCircle2,
     ChevronLeft,
@@ -31,8 +32,10 @@ import {
 import { useEffect, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { AdmintyCard } from '../../../components/adminty/AdmintyCard';
+import { HeroSlideTemplateModal } from '../../../components/adminty/HeroSlideTemplateModal';
 import { PageHeader } from '../../../components/adminty/PageHeader';
 import { PortalSpotlightCmsTab } from '../../../components/adminty/PortalSpotlightCmsTab';
+import { HeroSlideVisualBackground } from '../../../components/portal/HeroSlideVisualBackground';
 import { AppModal } from '../../../components/ui/AppModal';
 import { WhatsAppIcon } from '../../../components/ui/BrandIcons';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
@@ -41,6 +44,12 @@ import { NumericInput } from '../../../components/ui/NumericInput';
 import { ToggleRow } from '../../../components/ui/ToggleSwitch';
 import { readUrlEnumParam, useLastViewQuerySync } from '../../../hooks/useLastViewQuery';
 import { useDateFormat } from '../../../lib/datetime';
+import {
+    HERO_SLIDE_THEME_LIST,
+    HERO_SLIDE_THEME_OPTIONS,
+    resolveHeroSlideTheme,
+} from '../../../lib/heroSlideTemplates';
+import type { HeroSlideTemplateItem } from '../../../lib/heroSlideTemplates';
 import { PortalCustomFontStyle } from '../../../components/portal/PortalCustomFontStyle';
 import { PortalMapCmsTab } from '../../../components/portal/PortalMapCmsTab';
 import { PortalSeoCmsTab } from '../../../components/portal/PortalSeoCmsTab';
@@ -114,13 +123,6 @@ const SAFE_CTA_URL_OPTIONS = [
     { value: '#jalur', label: 'Bagian Panduan Jalur & Syarat (#jalur)' },
     { value: '#faq', label: 'Bagian Pertanyaan Umum / FAQ (#faq)' },
     { value: '#lokasi', label: 'Bagian Lokasi Sekolah & Peta (#lokasi)' },
-];
-
-const SLIDE_THEME_OPTIONS = [
-    { value: 'teal', label: 'Teal Modern (Standar)' },
-    { value: 'navy', label: 'Biru Navy Elegan' },
-    { value: 'emerald', label: 'Hijau Emerald Segar' },
-    { value: 'warm', label: 'Slate & Oranye Hangat' },
 ];
 
 const BANNER_ACCENT_OPTIONS = [
@@ -217,13 +219,6 @@ function isAnnouncementFaqItem(faq: PortalFaqItem): boolean {
     );
 }
 
-const SLIDE_PREVIEW_GRADIENT: Record<string, string> = {
-    teal: 'from-[#142338] via-[#0e4e5c] to-[#018a8d]',
-    navy: 'from-[#11192b] via-[#243656] to-[#1a5d7a]',
-    emerald: 'from-[#0d2827] via-[#0d5446] to-[#089e6a]',
-    warm: 'from-[#221f36] via-[#404E67] to-[#d96b43]',
-};
-
 const BANNER_PREVIEW_GRADIENT: Record<string, string> = {
     teal: 'from-[#01a9ac] to-[#233952]',
     emerald: 'from-[#0ac282] to-[#134443]',
@@ -275,6 +270,8 @@ export default function PortalManagerIndex({
 
     const [slideModalOpen, setSlideModalOpen] = useState(false);
     const [editingSlide, setEditingSlide] = useState<PortalSlideItem | null>(null);
+    const [templateModalMode, setTemplateModalMode] = useState<'closed' | 'gallery' | 'fill_form'>('closed');
+    const [insertingTemplateId, setInsertingTemplateId] = useState<string | null>(null);
 
     const [bannerModalOpen, setBannerModalOpen] = useState(false);
     const [editingBanner, setEditingBanner] = useState<PortalBannerItem | null>(null);
@@ -595,6 +592,84 @@ export default function PortalManagerIndex({
 
         if (candidates.length === 0) return;
         form.setData('faq_items', [...form.data.faq_items, ...candidates]);
+    }
+
+    const activeWaveForTemplate = waves.find((w) => w.status === 'open') ?? waves[0] ?? null;
+    const heroTemplateContext = {
+        schoolName: school.school_name,
+        schoolLevel: school.school_level,
+        activeWaveName: activeWaveForTemplate?.name ?? null,
+        activeWaveRange: activeWaveForTemplate
+            ? formatDateRange(
+                  activeWaveForTemplate.registration_start_date,
+                  activeWaveForTemplate.registration_end_date,
+                  true,
+              )
+            : null,
+        announcementEnabled: form.data.announcement_feature_enabled,
+        selectionEnabled: school.admission_config?.selection_module_enabled ?? false,
+        majorSelectionEnabled: school.admission_config?.major_selection_enabled ?? true,
+    };
+
+    function handleCustomizeFromTemplate(template: HeroSlideTemplateItem) {
+        const isFillingCurrentForm = templateModalMode === 'fill_form';
+        setTemplateModalMode('closed');
+        slideForm.clearErrors();
+
+        if (isFillingCurrentForm) {
+            slideForm.setData({
+                ...slideForm.data,
+                badge: template.badge,
+                title: template.title,
+                subtitle: template.subtitle,
+                cta_primary_label: template.cta_primary_label,
+                cta_primary_url: template.cta_primary_url,
+                cta_secondary_label: template.cta_secondary_label,
+                cta_secondary_url: template.cta_secondary_url,
+                theme_preset: template.theme_preset,
+            });
+            return;
+        }
+
+        setEditingSlide(null);
+        slideForm.setData({
+            badge: template.badge,
+            title: template.title,
+            subtitle: template.subtitle,
+            cta_primary_label: template.cta_primary_label,
+            cta_primary_url: template.cta_primary_url,
+            cta_secondary_label: template.cta_secondary_label,
+            cta_secondary_url: template.cta_secondary_url,
+            theme_preset: template.theme_preset,
+            is_active: true,
+            sort_order: (slides.length + 1) * 10,
+        });
+        setSlideModalOpen(true);
+    }
+
+    function handleQuickInsertTemplate(template: HeroSlideTemplateItem) {
+        if (slides.length >= 12) return;
+        setInsertingTemplateId(template.id);
+        router.post(
+            '/admin/portal-manager/slides',
+            {
+                badge: template.badge,
+                title: template.title,
+                subtitle: template.subtitle,
+                cta_primary_label: template.cta_primary_label,
+                cta_primary_url: template.cta_primary_url,
+                cta_secondary_label: template.cta_secondary_label,
+                cta_secondary_url: template.cta_secondary_url,
+                theme_preset: template.theme_preset,
+                is_active: true,
+                sort_order: (slides.length + 1) * 10,
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => setTemplateModalMode('closed'),
+                onFinish: () => setInsertingTemplateId(null),
+            },
+        );
     }
 
     // --- Slide Handlers ---
@@ -1314,43 +1389,49 @@ export default function PortalManagerIndex({
                                         Daftar Slide Hero ({slides.length} / 12)
                                     </h3>
                                     <p className="mt-0.5 mb-0 text-[12.5px] text-[var(--text-muted)]">
-                                        Unggah foto kegiatan/gedung sekolah (PNG/JPG/WEBP, maks 4 MB) atau gunakan tema
-                                        gradien modern bawaan untuk setiap slide.
+                                        Pilih template siap pakai yang dapat disesuaikan, unggah foto kegiatan/gedung
+                                        sekolah (PNG/JPG/WEBP, maks 4 MB), atau atur 8 tema visual bawaan.
                                     </p>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={openCreateSlideModal}
-                                    className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-[2px] bg-[#0ac282] px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90"
-                                >
-                                    <Plus className="h-4 w-4" />
-                                    <span>Tambah Slide Hero</span>
-                                </button>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setTemplateModalMode('gallery')}
+                                        className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-[2px] border border-[#01a9ac] bg-[var(--surface-card)] px-3.5 py-2 text-[13px] font-semibold text-[#01a9ac] transition-colors hover:bg-[#01a9ac] hover:text-white"
+                                    >
+                                        <LayoutTemplate className="h-4 w-4" />
+                                        <span>Template Siap Pakai</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={openCreateSlideModal}
+                                        className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-[2px] bg-[#0ac282] px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90"
+                                    >
+                                        <Plus className="h-4 w-4" />
+                                        <span>Tambah Slide Hero</span>
+                                    </button>
+                                </div>
                             </div>
 
                             <div className="space-y-4">
                                 {slides.map((slide) => {
-                                    const grad =
-                                        SLIDE_PREVIEW_GRADIENT[slide.theme_preset] ?? SLIDE_PREVIEW_GRADIENT.teal;
+                                    const themeSpec = resolveHeroSlideTheme(slide.theme_preset);
                                     const isUploading = uploadingKey === `slide-${slide.id}`;
                                     return (
                                         <div
                                             key={slide.id}
                                             className="grid grid-cols-1 gap-4 rounded-[5px] border border-[var(--border-default)] bg-[var(--surface-card)] p-4 lg:grid-cols-12"
                                         >
-                                            <div className="relative aspect-[16/9] overflow-hidden rounded-[4px] border border-[var(--border-default)] lg:col-span-4">
-                                                {slide.image_url ? (
-                                                    <img
-                                                        src={slide.image_url}
-                                                        alt={slide.title}
-                                                        className="h-full w-full object-cover"
-                                                    />
-                                                ) : (
-                                                    <div
-                                                        className={`flex h-full w-full flex-col justify-end bg-gradient-to-br p-3.5 text-white ${grad}`}
-                                                    >
+                                            <div className="relative aspect-[16/9] overflow-hidden rounded-[4px] border border-[var(--border-default)] bg-[#121c2d] lg:col-span-4">
+                                                <HeroSlideVisualBackground
+                                                    themePreset={slide.theme_preset}
+                                                    imageUrl={slide.image_url}
+                                                    compact
+                                                />
+                                                {!slide.image_url && (
+                                                    <div className="relative z-10 flex h-full w-full flex-col justify-end p-3.5 text-white">
                                                         <span className="text-[10px] font-bold tracking-wider uppercase opacity-80">
-                                                            {slide.badge || 'Latar Gradien Tema'}
+                                                            {slide.badge || themeSpec.shortLabel}
                                                         </span>
                                                         <span className="line-clamp-2 text-[13px] leading-snug font-bold">
                                                             {slide.title}
@@ -1358,13 +1439,13 @@ export default function PortalManagerIndex({
                                                     </div>
                                                 )}
                                                 <span
-                                                    className={`absolute top-2 left-2 rounded-[4px] px-2 py-0.5 text-[10.5px] font-bold text-white ${
+                                                    className={`absolute top-2 left-2 z-20 rounded-[4px] px-2 py-0.5 text-[10.5px] font-bold text-white ${
                                                         slide.is_active ? 'bg-[#0ac282]' : 'bg-[#64748b]'
                                                     }`}
                                                 >
                                                     {slide.is_active ? 'Aktif' : 'Nonaktif'}
                                                 </span>
-                                                <span className="absolute top-2 right-2 rounded-[4px] bg-black/55 px-2 py-0.5 font-mono text-[10.5px] font-bold text-white">
+                                                <span className="absolute top-2 right-2 z-20 rounded-[4px] bg-black/55 px-2 py-0.5 font-mono text-[10.5px] font-bold text-white">
                                                     #{slide.sort_order}
                                                 </span>
                                             </div>
@@ -3044,10 +3125,90 @@ export default function PortalManagerIndex({
                 open={slideModalOpen}
                 onClose={() => setSlideModalOpen(false)}
                 title={editingSlide ? 'Ubah Slide Hero' : 'Tambah Slide Hero Baru'}
-                subtitle="Atur teks, warna latar, urutan, dan tombol aksi untuk slide utama portal."
+                subtitle="Sesuaikan teks, tema visual, urutan, dan tombol aksi dengan pratinjau langsung."
                 size="lg"
             >
                 <form onSubmit={handleSubmitSlide} noValidate className="space-y-4">
+                    {/* Live 16:9 Hero Slide Preview */}
+                    <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11.5px] font-bold tracking-wide text-[var(--text-muted)] uppercase">
+                                Pratinjau Langsung Slide
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => setTemplateModalMode('fill_form')}
+                                className="inline-flex min-h-[28px] cursor-pointer items-center gap-1 rounded-[2px] border border-[#01a9ac]/50 px-2.5 py-1 text-[11.5px] font-semibold text-[#01a9ac] transition-colors hover:bg-[#01a9ac] hover:text-white"
+                            >
+                                <Wand2 className="h-3 w-3" />
+                                <span>Isi dari Template</span>
+                            </button>
+                        </div>
+                        <div className="relative overflow-hidden rounded-[6px] border border-[var(--border-default)] bg-[#121c2d] p-4 text-white sm:p-5">
+                            <HeroSlideVisualBackground
+                                themePreset={slideForm.data.theme_preset}
+                                imageUrl={editingSlide?.image_url ?? null}
+                                compact
+                            />
+                            <div className="relative z-10 space-y-2">
+                                {slideForm.data.badge && (
+                                    <span className="inline-flex items-center gap-1 rounded-full border border-white/25 bg-white/15 px-2.5 py-0.5 text-[10.5px] font-bold tracking-wide uppercase backdrop-blur-xs">
+                                        <Sparkles className="h-3 w-3 text-[#0df3a3]" />
+                                        <span>{slideForm.data.badge}</span>
+                                    </span>
+                                )}
+                                <h4 className="m-0 line-clamp-2 text-[17px] leading-snug font-extrabold text-white sm:text-[19px]">
+                                    {slideForm.data.title.trim() || 'Judul Utama Slide Hero'}
+                                </h4>
+                                <p className="m-0 line-clamp-2 max-w-xl text-[12px] leading-relaxed text-white/85">
+                                    {slideForm.data.subtitle.trim() ||
+                                        'Keterangan singkat yang menjelaskan keunggulan atau ajakan mendaftar bagi calon murid.'}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                    {slideForm.data.cta_primary_label && slideForm.data.cta_primary_url && (
+                                        <span className="inline-flex items-center gap-1 rounded-[6px] bg-gradient-to-r from-[#0ac282] to-[#01a9ac] px-3 py-1.5 text-[11.5px] font-bold text-white shadow-xs">
+                                            <span>{slideForm.data.cta_primary_label}</span>
+                                            <ArrowRight className="h-3 w-3" />
+                                        </span>
+                                    )}
+                                    {slideForm.data.cta_secondary_label && slideForm.data.cta_secondary_url && (
+                                        <span className="inline-flex items-center rounded-[6px] border border-white/35 bg-white/12 px-3 py-1.5 text-[11.5px] font-semibold text-white">
+                                            {slideForm.data.cta_secondary_label}
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Quick 8-Theme Visual Swatch Picker */}
+                        <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
+                            {HERO_SLIDE_THEME_LIST.map((themeItem) => {
+                                const selected = slideForm.data.theme_preset === themeItem.key;
+                                return (
+                                    <button
+                                        key={themeItem.key}
+                                        type="button"
+                                        onClick={() => slideForm.setData('theme_preset', themeItem.key)}
+                                        title={themeItem.label}
+                                        className={`flex cursor-pointer flex-col items-center gap-1 rounded-[4px] border p-1.5 text-center transition-all ${
+                                            selected
+                                                ? 'border-[#01a9ac] bg-[#01a9ac]/10 ring-1 ring-[#01a9ac]'
+                                                : 'border-[var(--border-default)] hover:border-[#01a9ac]/60'
+                                        }`}
+                                    >
+                                        <span
+                                            className="h-4 w-full rounded-[2px]"
+                                            style={{ background: themeItem.swatch }}
+                                        />
+                                        <span className="w-full truncate text-[9.5px] font-semibold text-[var(--text-primary)]">
+                                            {themeItem.shortLabel.split(' ')[0]}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div>
                             <label className="mb-1 block text-[12.5px] font-semibold">Lencana / Tag Atas</label>
@@ -3064,7 +3225,7 @@ export default function PortalManagerIndex({
                             <CustomSelect
                                 value={slideForm.data.theme_preset}
                                 onChange={(val) => slideForm.setData('theme_preset', val)}
-                                options={SLIDE_THEME_OPTIONS}
+                                options={HERO_SLIDE_THEME_OPTIONS}
                             />
                         </div>
                         <div className="sm:col-span-2">
@@ -3176,6 +3337,17 @@ export default function PortalManagerIndex({
                     </div>
                 </form>
             </AppModal>
+
+            <HeroSlideTemplateModal
+                open={templateModalMode !== 'closed'}
+                onClose={() => setTemplateModalMode('closed')}
+                context={heroTemplateContext}
+                currentSlideCount={slides.length}
+                insertingId={insertingTemplateId}
+                mode={templateModalMode === 'fill_form' ? 'fill_form' : 'gallery'}
+                onCustomize={handleCustomizeFromTemplate}
+                onQuickInsert={handleQuickInsertTemplate}
+            />
 
             {/* Modal Tambah / Edit Banner Informasi */}
             <AppModal

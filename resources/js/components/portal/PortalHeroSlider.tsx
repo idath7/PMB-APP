@@ -18,6 +18,7 @@ import type { FormEvent, ReactNode, TouchEvent } from 'react';
 import { useDateFormat } from '../../lib/datetime';
 import type { PortalHeroAltCardData, PortalSlideItem } from '../../types/spmb';
 import { WhatsAppIcon, buildWhatsAppUrl } from '../ui/BrandIcons';
+import { HeroSlideVisualBackground } from './HeroSlideVisualBackground';
 
 interface ActiveWaveBrief {
     id: number;
@@ -44,33 +45,6 @@ interface PortalHeroSliderProps {
     heroAltCard?: PortalHeroAltCardData;
     helpdeskWhatsapp?: string | null;
 }
-
-const SLIDE_THEME_BG: Record<string, { gradient: string; scrim: string; orbA: string; orbB: string }> = {
-    teal: {
-        gradient: 'from-[#142338] via-[#0e4e5c] to-[#018a8d]',
-        scrim: 'from-[#0d192a]/92 via-[#0f3443]/72 to-[#016d6f]/45',
-        orbA: 'bg-[#01dbdf]/25',
-        orbB: 'bg-[#0ac282]/25',
-    },
-    navy: {
-        gradient: 'from-[#11192b] via-[#243656] to-[#1a5d7a]',
-        scrim: 'from-[#0e1525]/92 via-[#1d2d4a]/75 to-[#1a4a66]/45',
-        orbA: 'bg-[#2dcee3]/25',
-        orbB: 'bg-[#fe8a7d]/20',
-    },
-    emerald: {
-        gradient: 'from-[#0d2827] via-[#0d5446] to-[#089e6a]',
-        scrim: 'from-[#0a1f1e]/92 via-[#0c4036]/72 to-[#077d53]/45',
-        orbA: 'bg-[#0df3a3]/22',
-        orbB: 'bg-[#01a9ac]/25',
-    },
-    warm: {
-        gradient: 'from-[#221f36] via-[#404E67] to-[#d96b43]',
-        scrim: 'from-[#1a182b]/92 via-[#323d54]/74 to-[#b85835]/45',
-        orbA: 'bg-[#fe9365]/28',
-        orbB: 'bg-[#fe5d70]/22',
-    },
-};
 
 function computeDaysRemaining(endDateIso: string | undefined): number | null {
     if (!endDateIso) return null;
@@ -266,7 +240,6 @@ export function PortalHeroSlider({
             <div className="absolute inset-0">
                 {safeSlides.map((slide, idx) => {
                     const isActive = idx === currentIdx;
-                    const theme = SLIDE_THEME_BG[slide.theme_preset] ?? SLIDE_THEME_BG.teal;
                     return (
                         <div
                             key={slide.id}
@@ -275,47 +248,12 @@ export function PortalHeroSlider({
                                 isActive ? 'z-10 opacity-100' : 'pointer-events-none z-0 opacity-0'
                             }`}
                         >
-                            {slide.image_url ? (
-                                <>
-                                    <img
-                                        key={`${slide.id}-${isActive ? 'on' : 'off'}`}
-                                        src={slide.image_url}
-                                        alt=""
-                                        className={`h-full w-full object-cover ${isActive ? 'spmb-ken-burns' : ''}`}
-                                    />
-                                    <div className={`absolute inset-0 bg-gradient-to-r ${theme.scrim}`} />
-                                    <div className="absolute inset-0 bg-gradient-to-t from-[#0b1322]/75 via-transparent to-black/20" />
-                                </>
-                            ) : (
-                                <>
-                                    <div className={`absolute inset-0 bg-gradient-to-br ${theme.gradient}`} />
-                                    <div className="spmb-hero-grid-pattern absolute inset-0 opacity-60" />
-                                    <div
-                                        className={`absolute -top-24 -left-16 h-[380px] w-[380px] rounded-full blur-3xl ${theme.orbA}`}
-                                    />
-                                    <div
-                                        className={`absolute right-[-6%] bottom-[-18%] h-[420px] w-[420px] rounded-full blur-3xl ${theme.orbB}`}
-                                    />
-                                    {/* Decorative Subtle Editorial Rings (100% Inline SVG) */}
-                                    <svg
-                                        className="pointer-events-none absolute top-0 right-0 h-full w-1/2 opacity-15"
-                                        viewBox="0 0 600 600"
-                                        fill="none"
-                                        aria-hidden="true"
-                                    >
-                                        <circle cx="480" cy="140" r="210" stroke="white" strokeWidth="1.2" />
-                                        <circle
-                                            cx="480"
-                                            cy="140"
-                                            r="145"
-                                            stroke="white"
-                                            strokeWidth="1"
-                                            strokeDasharray="6 8"
-                                        />
-                                        <circle cx="420" cy="460" r="180" stroke="white" strokeWidth="1" />
-                                    </svg>
-                                </>
-                            )}
+                            <HeroSlideVisualBackground
+                                key={`${slide.id}-${isActive ? 'on' : 'off'}`}
+                                themePreset={slide.theme_preset}
+                                imageUrl={slide.image_url}
+                                kenBurns={isActive}
+                            />
                         </div>
                     );
                 })}

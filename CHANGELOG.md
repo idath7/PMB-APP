@@ -2,6 +2,14 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.34.0] - 2026-12-29
+
+### Ditambahkan
+- **Galeri Template Hero Slider Siap Pakai & Dapat Disesuaikan (8 Template + 8 Tema Visual 100% Offline):**
+  - Menambahkan 8 template Hero Slider siap pakai (*Pembukaan Resmi SPMB*, *Daftar Online Cepat dari HP*, *Pilihan Jurusan & Peminatan*, *Generasi Berkarakter & Berakhlak*, *Jalur Prestasi & Beasiswa*, *Kompetensi Praktik & Siap Masa Depan*, *Info Gelombang & Jadwal Aktif*, dan *Transparansi & Layanan Panitia*) yang otomatis menyesuaikan nama sekolah, jenjang, jadwal gelombang aktif, serta status fitur pengumuman/penjurusan.
+  - Menambahkan modal **Template Siap Pakai** di **Kelola Halaman Portal → Hero Slider** lengkap dengan filter kategori, pratinjau visual 16:9, tombol **Sesuaikan & Simpan** (masuk form editor agar bebas diubah teks, tombol, warna, maupun foto), serta **Pasang Langsung** 1 klik.
+  - Memperluas pilihan tema visual & pola dekorasi SVG inline dari 4 menjadi **8 tema** (*Teal Modern*, *Navy Akademik*, *Emerald Islami*, *Oranye Hangat*, *Indigo Prestasi*, *Marun Vokasi*, *Samudra Digital*, dan *Zamrud Emas*) yang tervalidasi penuh di backend dan tampil identik antara pratinjau langsung di modal editor, galeri template, maupun halaman beranda portal publik.
+
 ## [1.33.4] - 2026-12-29
 
 ### Diperbaiki
