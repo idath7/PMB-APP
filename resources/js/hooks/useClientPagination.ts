@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { PaginationMeta } from '../components/ui/DataPagination';
 
-export function useClientPagination<T>(items: T[], defaultPerPage = 25) {
-    const [page, setPage] = useState(1);
-    const [perPage, setPerPage] = useState(defaultPerPage);
+interface UseClientPaginationOptions {
+    initialPage?: number;
+    initialPerPage?: number;
+}
+
+export function useClientPagination<T>(items: T[], defaultPerPage = 25, options?: UseClientPaginationOptions) {
+    const [page, setPage] = useState(Math.max(1, options?.initialPage ?? 1));
+    const [perPage, setPerPage] = useState(Math.max(1, options?.initialPerPage ?? defaultPerPage));
 
     const total = items.length;
     const lastPage = Math.max(1, Math.ceil(total / perPage));

@@ -2,13 +2,19 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft, GraduationCap, LogOut, Moon, Sun } from 'lucide-react';
 import { ProfileEditor } from '../../components/profile/ProfileEditor';
 import type { ProfileViewData } from '../../components/profile/ProfileEditor';
+import { findSavedUrlForBasePath, useSyncedLastViewState } from '../../hooks/useLastViewQuery';
+import { clearScrollMemory, useScrollMemory } from '../../hooks/useScrollMemory';
 import { useTheme } from '../../hooks/useTheme';
 import type { SharedProps } from '../../types/spmb';
 
 export default function ApplicantProfile({ profile }: { profile: ProfileViewData }) {
     const page = usePage<SharedProps>();
-    const { school } = page.props;
+    const { school, lastViewUrl, lastWorkingView, recentViews } = page.props;
     const theme = useTheme();
+    const syncedLastView = useSyncedLastViewState(lastViewUrl, lastWorkingView, recentViews);
+    const backToPortalHref = findSavedUrlForBasePath(syncedLastView.recentViews, '/portal') ?? '/portal';
+
+    useScrollMemory(page.url, true);
 
     return (
         <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)]">
@@ -41,7 +47,7 @@ export default function ApplicantProfile({ profile }: { profile: ProfileViewData
 
                     <div className="flex shrink-0 items-center gap-2">
                         <Link
-                            href="/portal"
+                            href={backToPortalHref}
                             className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[2px] border border-[var(--border-default)] px-2.5 py-1 text-[12px] font-semibold text-[var(--text-heading)] hover:border-[#01a9ac] hover:text-[#01a9ac]"
                         >
                             <ArrowLeft className="h-3.5 w-3.5" />
@@ -69,7 +75,10 @@ export default function ApplicantProfile({ profile }: { profile: ProfileViewData
                         </button>
                         <button
                             type="button"
-                            onClick={() => router.post('/logout')}
+                            onClick={() => {
+                                clearScrollMemory();
+                                router.post('/logout');
+                            }}
                             className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-[2px] bg-[#fe5d70] px-2.5 py-1 text-[12px] font-semibold text-white hover:opacity-90"
                         >
                             <LogOut className="h-3.5 w-3.5" />

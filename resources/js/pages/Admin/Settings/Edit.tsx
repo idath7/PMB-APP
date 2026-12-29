@@ -1,4 +1,4 @@
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     Building2,
     CheckCircle2,
@@ -21,7 +21,7 @@ import {
     Upload,
     Users,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { AdmintyCard } from '../../../components/adminty/AdmintyCard';
 import { PageHeader } from '../../../components/adminty/PageHeader';
@@ -29,6 +29,7 @@ import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { CustomSelect } from '../../../components/ui/CustomSelect';
 import { NumericInput } from '../../../components/ui/NumericInput';
 import { ToggleRow, ToggleSwitch } from '../../../components/ui/ToggleSwitch';
+import { readUrlEnumParam, useLastViewQuerySync } from '../../../hooks/useLastViewQuery';
 import {
     DATE_FORMAT_OPTIONS,
     LOCALE_OPTIONS,
@@ -38,7 +39,7 @@ import {
     useDateFormat,
 } from '../../../lib/datetime';
 
-import type { AdmissionWorkflowConfig } from '../../../types/spmb';
+import type { AdmissionWorkflowConfig, SharedProps } from '../../../types/spmb';
 
 interface NewApplicantWaConfigData {
     enabled: boolean;
@@ -148,9 +149,22 @@ export default function SettingsEdit({
     notificationTemplates?: NotificationTemplateItem[];
     notificationLogs?: NotificationLogItem[];
 }) {
+    const page = usePage<SharedProps>();
     const confirm = useConfirm();
     const { formatDateTime } = useDateFormat();
-    const [activeTab, setActiveTab] = useState<TabKey>('school');
+    const SETTINGS_TABS: readonly TabKey[] = ['school', 'workflow', 'regional', 'theme', 'payment', 'openwa'];
+    const [activeTab, setActiveTab] = useState<TabKey>(() => readUrlEnumParam<TabKey>('tab', SETTINGS_TABS, 'school'));
+
+    useEffect(() => {
+        const nextTab = readUrlEnumParam<TabKey>(
+            'tab',
+            ['school', 'workflow', 'regional', 'theme', 'payment', 'openwa'],
+            'school',
+        );
+        setActiveTab((prev) => (prev === nextTab ? prev : nextTab));
+    }, [page.url]);
+
+    useLastViewQuerySync({ tab: activeTab === 'school' ? null : activeTab });
     const [showApiKey, setShowApiKey] = useState(false);
     const [uploadingLogoKind, setUploadingLogoKind] = useState<'school_logo' | 'app_logo' | null>(null);
     const [templateDrafts, setTemplateDrafts] = useState<Record<number, { body_template: string; is_active: boolean }>>(

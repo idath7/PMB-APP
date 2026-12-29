@@ -1,8 +1,10 @@
-import { router, useForm } from '@inertiajs/react';
+import { router, useForm, usePage } from '@inertiajs/react';
 import { Camera, Eye, EyeOff, KeyRound, Lock, Save, Shield, Trash2, User as UserIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
+import { readUrlEnumParam, useLastViewQuerySync } from '../../hooks/useLastViewQuery';
 import { useDateFormat } from '../../lib/datetime';
+import type { SharedProps } from '../../types/spmb';
 import { AvatarCropperModal } from '../ui/AvatarCropperModal';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { CustomSelect } from '../ui/CustomSelect';
@@ -52,12 +54,22 @@ function getInitials(name: string): string {
 }
 
 export function ProfileEditor({ profile, variant, baseUrl }: ProfileEditorProps) {
+    const page = usePage<SharedProps>();
     const confirm = useConfirm();
     const toast = useToast();
     const { formatDateTime } = useDateFormat();
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    const [activeTab, setActiveTab] = useState<'biodata' | 'password'>('biodata');
+    const [activeTab, setActiveTab] = useState<'biodata' | 'password'>(() =>
+        readUrlEnumParam('tab', ['biodata', 'password'] as const, 'biodata'),
+    );
+
+    useEffect(() => {
+        const nextTab = readUrlEnumParam('tab', ['biodata', 'password'] as const, 'biodata');
+        setActiveTab((prev) => (prev === nextTab ? prev : nextTab));
+    }, [page.url]);
+
+    useLastViewQuerySync({ tab: activeTab === 'biodata' ? null : activeTab }, { audience: variant });
     const [cropSrc, setCropSrc] = useState<string | null>(null);
     const [cropFileName, setCropFileName] = useState('avatar.jpg');
     const [cropOpen, setCropOpen] = useState(false);

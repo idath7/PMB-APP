@@ -29,7 +29,7 @@ pub use registration::{Invoice, ParentsInfo, Payment, Registration, Registration
 pub use selection::{RegistrationScore, Reregistration, SelectionResult, SelectionRun};
 pub use settings::{
     AdmissionWorkflowConfig, AuditLog, DatabaseBackupConfig, FormConfig, NewApplicantWaConfig, PrintFormConfig,
-    PrintFormConfigView, SchoolSetting, UserPreference,
+    PrintFormConfigView, RecentViewItem, RecentViewList, SchoolSetting, UserPreference,
 };
 pub use spmb::{
     AcademicYear, AdmissionTrack, AdmissionWave, Major, TrackDocumentRequirement, TrackMajorQuota,

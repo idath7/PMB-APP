@@ -4,7 +4,7 @@ use laravel::prelude::Session;
 
 use crate::actions::rbac;
 use crate::http::middleware::last_view;
-use crate::models::{User, UserPreference};
+use crate::models::User;
 use crate::support::admin_auth;
 
 /// Runs inside the `web` middleware stack before `track_last_view` and Inertia sharing.
@@ -78,13 +78,7 @@ pub async fn redirect_if_admin_authenticated(
             return Ok(Response::new(Redirect::to("/admin/ganti-sandi-wajib")));
         }
 
-        let target = UserPreference::query()
-            .filter(UserPreference::user_id.eq(user.id))
-            .first()
-            .await?
-            .and_then(|pref| pref.last_visited_url)
-            .and_then(|url| last_view::sanitize_last_view_url(&url, true))
-            .unwrap_or_else(|| "/admin".to_owned());
+        let target = last_view::resolve_safe_last_view_url(&user, true).await?;
 
         return Ok(Response::new(Redirect::to(target)));
     }
@@ -93,11 +87,30 @@ pub async fn redirect_if_admin_authenticated(
 }
 
 #[middleware]
-pub async fn require_applicant_auth(auth: Auth<User>, request: Request, next: Next) -> laravel::Result<Response> {
+pub async fn require_applicant_auth(
+    auth: Auth<User>,
+    session: Session,
+    request: Request,
+    next: Next,
+) -> laravel::Result<Response> {
     let Some(user) = auth.user().await? else {
         if request.expects_json() {
             laravel::abort!(401);
         }
+
+        if *request.method() == Method::GET && !request.prefetch() {
+            let path = request.path();
+            if last_view::sanitize_last_view_url(path, false).is_some() {
+                let full_url = match request.full_url().split_once('?') {
+                    Some((_, q)) if !q.is_empty() => format!("{path}?{q}"),
+                    _ => path.to_owned(),
+                };
+                if let Some(safe_intended) = last_view::sanitize_last_view_url(&full_url, false) {
+                    session.put(last_view::APPLICANT_INTENDED_SESSION_KEY, safe_intended);
+                }
+            }
+        }
+
         return Ok(Response::new(Redirect::to("/login")));
     };
 
@@ -115,7 +128,8 @@ pub async fn redirect_if_applicant_authenticated(
     if let Some(user) = auth.user().await?
         && user.is_applicant_user()
     {
-        return Ok(Response::new(Redirect::to("/portal")));
+        let target = last_view::resolve_safe_last_view_url(&user, false).await?;
+        return Ok(Response::new(Redirect::to(target)));
     }
 
     Ok(next.run(request).await)

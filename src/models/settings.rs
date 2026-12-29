@@ -388,6 +388,19 @@ pub struct PrintFormConfigView {
     pub kop_banner_url: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentViewItem {
+    pub url: String,
+    pub base_path: String,
+    pub label: String,
+    pub section: String,
+    pub visited_at: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, db::Json)]
+#[serde(transparent)]
+pub struct RecentViewList(pub Vec<RecentViewItem>);
+
 #[model(table = "user_preferences")]
 pub struct UserPreference {
     pub id: u64,
@@ -406,6 +419,8 @@ pub struct UserPreference {
     pub sidebar_collapsed: bool,
     pub last_visited_url: Option<String>,
     pub last_visited_at: Option<Timestamp>,
+    pub last_working_url: Option<String>,
+    pub recent_views_json: Option<RecentViewList>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

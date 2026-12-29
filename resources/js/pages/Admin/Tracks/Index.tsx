@@ -1,6 +1,6 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { Award, Check, FileCheck2, Pencil, Plus, Sliders, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AdmintyCard } from '../../../components/adminty/AdmintyCard';
 import { PageHeader } from '../../../components/adminty/PageHeader';
@@ -8,6 +8,7 @@ import { AppModal } from '../../../components/ui/AppModal';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { CustomSelect } from '../../../components/ui/CustomSelect';
 import { ToggleRow } from '../../../components/ui/ToggleSwitch';
+import { readUrlEnumParam, readUrlIntParam, useLastViewQuerySync } from '../../../hooks/useLastViewQuery';
 import type { SharedProps } from '../../../types/spmb';
 
 interface AcademicYearOption {
@@ -72,10 +73,19 @@ interface TracksIndexProps {
 }
 
 export default function TracksIndex({ academicYears, selectedYearId, waves = [], tracks }: TracksIndexProps) {
-    const { school } = usePage<SharedProps>().props;
+    const page = usePage<SharedProps>();
+    const { school } = page.props;
     const confirm = useConfirm();
-    const [selectedTrackId, setSelectedTrackId] = useState<number>(tracks[0]?.id ?? 0);
-    const [activeTab, setActiveTab] = useState<'documents' | 'scoring'>('documents');
+    const [selectedTrackId, setSelectedTrackId] = useState<number>(() => {
+        const fromUrl = readUrlIntParam('track', 0, 1);
+        if (fromUrl > 0 && tracks.some((t) => t.id === fromUrl)) {
+            return fromUrl;
+        }
+        return tracks[0]?.id ?? 0;
+    });
+    const [activeTab, setActiveTab] = useState<'documents' | 'scoring'>(() =>
+        readUrlEnumParam('tab', ['documents', 'scoring'] as const, 'documents'),
+    );
     const [restrictToWaves, setRestrictToWaves] = useState(false);
 
     const paymentEnabled = school.payment_module_enabled;
@@ -83,6 +93,23 @@ export default function TracksIndex({ academicYears, selectedYearId, waves = [],
     const selectionEnabled = admissionCfg?.selection_module_enabled ?? false;
     const majorSelectionEnabled = admissionCfg?.major_selection_enabled ?? true;
     const effectiveTab: 'documents' | 'scoring' = selectionEnabled ? activeTab : 'documents';
+
+    useEffect(() => {
+        const fromUrl = readUrlIntParam('track', 0, 1);
+        if (fromUrl > 0 && tracks.some((t) => t.id === fromUrl)) {
+            setSelectedTrackId(fromUrl);
+        } else if (!tracks.some((t) => t.id === selectedTrackId)) {
+            setSelectedTrackId(tracks[0]?.id ?? 0);
+        }
+        const nextTab = readUrlEnumParam('tab', ['documents', 'scoring'] as const, 'documents');
+        setActiveTab((prev) => (prev === nextTab ? prev : nextTab));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [page.url, tracks]);
+
+    useLastViewQuerySync({
+        track: selectedTrackId && selectedTrackId !== tracks[0]?.id ? selectedTrackId : null,
+        tab: effectiveTab === 'documents' ? null : effectiveTab,
+    });
 
     const [trackModalOpen, setTrackModalOpen] = useState(false);
     const [editingTrack, setEditingTrack] = useState<TrackItem | null>(null);

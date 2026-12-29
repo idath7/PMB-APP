@@ -1,4 +1,4 @@
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     CalendarClock,
@@ -19,7 +19,7 @@ import {
     Upload,
     X,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent, FormEvent } from 'react';
 import { AdmintyCard } from '../../../components/adminty/AdmintyCard';
 import { KpiCard } from '../../../components/adminty/KpiCard';
@@ -30,7 +30,14 @@ import { CustomSelect } from '../../../components/ui/CustomSelect';
 import { DataPagination } from '../../../components/ui/DataPagination';
 import { NumericInput } from '../../../components/ui/NumericInput';
 import { ToggleRow } from '../../../components/ui/ToggleSwitch';
+import {
+    readUrlEnumParam,
+    readUrlIntParam,
+    readUrlQueryParam,
+    useLastViewQuerySync,
+} from '../../../hooks/useLastViewQuery';
 import { useDateFormat } from '../../../lib/datetime';
+import type { SharedProps } from '../../../types/spmb';
 
 interface BackupFileEntry {
     filename: string;
@@ -126,13 +133,38 @@ export default function BackupsIndex({
     schoolTimezone,
     canRestore,
 }: BackupsIndexProps) {
+    const inertiaPage = usePage<SharedProps>();
     const confirm = useConfirm();
     const { formatDateTime } = useDateFormat();
 
-    const [search, setSearch] = useState('');
-    const [sourceFilter, setSourceFilter] = useState('');
-    const [page, setPage] = useState(1);
-    const [perPage, setPerPage] = useState(10);
+    const [search, setSearch] = useState(() => readUrlQueryParam('q') ?? '');
+    const [sourceFilter, setSourceFilter] = useState<string>(() =>
+        readUrlEnumParam('source', ['', 'manual', 'scheduled', 'upload', 'pre_restore'] as const, ''),
+    );
+    const [page, setPage] = useState(() => readUrlIntParam('page', 1, 1));
+    const [perPage, setPerPage] = useState(() => readUrlIntParam('per_page', 10, 5, 100));
+
+    useEffect(() => {
+        const nextQ = readUrlQueryParam('q') ?? '';
+        const nextSource = readUrlEnumParam(
+            'source',
+            ['', 'manual', 'scheduled', 'upload', 'pre_restore'] as const,
+            '',
+        );
+        const nextPage = readUrlIntParam('page', 1, 1);
+        const nextPerPage = readUrlIntParam('per_page', 10, 5, 100);
+        setSearch((prev) => (prev === nextQ ? prev : nextQ));
+        setSourceFilter((prev) => (prev === nextSource ? prev : nextSource));
+        setPage((prev) => (prev === nextPage ? prev : nextPage));
+        setPerPage((prev) => (prev === nextPerPage ? prev : nextPerPage));
+    }, [inertiaPage.url]);
+
+    useLastViewQuerySync({
+        source: sourceFilter || null,
+        q: search.trim() || null,
+        page: page > 1 ? page : null,
+        per_page: perPage !== 10 ? perPage : null,
+    });
 
     const [restoreTarget, setRestoreTarget] = useState<BackupFileEntry | null>(null);
     const [copiedCmd, setCopiedCmd] = useState(false);

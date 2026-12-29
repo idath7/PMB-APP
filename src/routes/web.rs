@@ -107,6 +107,12 @@ pub fn routes(route: &mut Router) {
 
     route.middleware((Authenticate, require_applicant_auth)).group(|route| {
         route.put("/preferences/theme", preferences::update);
+        route
+            .put("/preferences/last-view", preferences::update_last_view)
+            .middleware(Throttle::per_minute(60));
+        route
+            .delete("/preferences/last-view", preferences::clear_last_view)
+            .middleware(Throttle::per_minute(30));
 
         // Fase 4: Portal Calon Murid & Berkas Private (khusus peserta pemilik)
         route
@@ -183,6 +189,12 @@ pub fn routes(route: &mut Router) {
         .group(|route| {
             route.post("/logout", auth::admin_logout);
             route.put("/preferences/theme", preferences::update);
+            route
+                .put("/preferences/last-view", preferences::update_last_view)
+                .middleware(Throttle::per_minute(60));
+            route
+                .delete("/preferences/last-view", preferences::clear_last_view)
+                .middleware(Throttle::per_minute(30));
             route.get("/ganti-sandi-wajib", auth::show_admin_force_password_change);
             route.post("/ganti-sandi-wajib", auth::submit_admin_force_password_change);
             route.get("/profile", profile::show_admin);

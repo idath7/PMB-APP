@@ -1,6 +1,6 @@
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { KeyRound, Pencil, Plus, Search, Shield, Trash2, Users, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AdmintyCard } from '../../../components/adminty/AdmintyCard';
 import { PageHeader } from '../../../components/adminty/PageHeader';
@@ -10,9 +10,10 @@ import { DataPagination } from '../../../components/ui/DataPagination';
 import { NumericInput } from '../../../components/ui/NumericInput';
 import { ToggleRow } from '../../../components/ui/ToggleSwitch';
 import { useClientPagination } from '../../../hooks/useClientPagination';
+import { readUrlQueryParam, useLastViewQuerySync } from '../../../hooks/useLastViewQuery';
 import { usePermission } from '../../../hooks/usePermission';
 import { useDateFormat } from '../../../lib/datetime';
-import type { RoleSummary } from '../../../types/spmb';
+import type { RoleSummary, SharedProps } from '../../../types/spmb';
 
 interface AdminRow {
     id: number;
@@ -42,12 +43,20 @@ interface AdminsIndexProps {
 }
 
 export default function AdminsIndex({ admins, roles, defaultAdminPassword = '12345678' }: AdminsIndexProps) {
+    const page = usePage<SharedProps>();
     const { user: currentUser, isSuperAdmin } = usePermission();
     const confirm = useConfirm();
     const { formatDateTime } = useDateFormat();
-    const [search, setSearch] = useState('');
+    const [search, setSearch] = useState(() => readUrlQueryParam('q') ?? '');
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<AdminRow | null>(null);
+
+    useEffect(() => {
+        const nextQ = readUrlQueryParam('q') ?? '';
+        setSearch((prev) => (prev === nextQ ? prev : nextQ));
+    }, [page.url]);
+
+    useLastViewQuerySync({ q: search.trim() || null });
 
     const form = useForm({
         name: '',

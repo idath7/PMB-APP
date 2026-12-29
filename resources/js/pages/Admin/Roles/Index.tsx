@@ -1,12 +1,14 @@
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { KeyRound, Plus, Save, ShieldCheck, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AdmintyCard } from '../../../components/adminty/AdmintyCard';
 import { PageHeader } from '../../../components/adminty/PageHeader';
 import { AppModal } from '../../../components/ui/AppModal';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { ToggleRow } from '../../../components/ui/ToggleSwitch';
+import { readUrlIntParam, useLastViewQuerySync } from '../../../hooks/useLastViewQuery';
+import type { SharedProps } from '../../../types/spmb';
 
 interface RoleRow {
     id: number;
@@ -32,14 +34,25 @@ interface RolesIndexProps {
 }
 
 export default function RolesIndex({ roles, permissions }: RolesIndexProps) {
+    const page = usePage<SharedProps>();
     const confirm = useConfirm();
-    const [selectedRoleId, setSelectedRoleId] = useState<number>(roles[0]?.id ?? 0);
+    const [selectedRoleId, setSelectedRoleId] = useState<number>(() => {
+        const fromUrl = readUrlIntParam('role', 0, 1);
+        if (fromUrl > 0 && roles.some((r) => r.id === fromUrl)) {
+            return fromUrl;
+        }
+        return roles[0]?.id ?? 0;
+    });
     const [createModalOpen, setCreateModalOpen] = useState(false);
 
     const selectedRole = useMemo(
         () => roles.find((r) => r.id === selectedRoleId) ?? roles[0] ?? null,
         [roles, selectedRoleId],
     );
+
+    useLastViewQuerySync({
+        role: selectedRole && selectedRole.id !== roles[0]?.id ? selectedRole.id : null,
+    });
 
     const groupedPermissions = useMemo(() => {
         const map = new Map<string, PermissionRow[]>();
@@ -63,6 +76,21 @@ export default function RolesIndex({ roles, permissions }: RolesIndexProps) {
         description: '',
         permission_ids: [] as number[],
     });
+
+    useEffect(() => {
+        const fromUrl = readUrlIntParam('role', 0, 1);
+        const target = fromUrl > 0 ? roles.find((r) => r.id === fromUrl) : (roles[0] ?? null);
+        if (target && target.id !== selectedRoleId) {
+            setSelectedRoleId(target.id);
+            editForm.clearErrors();
+            editForm.setData({
+                name: target.name,
+                description: target.description ?? '',
+                permission_ids: target.permission_ids,
+            });
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [page.url]);
 
     function selectRole(role: RoleRow) {
         setSelectedRoleId(role.id);

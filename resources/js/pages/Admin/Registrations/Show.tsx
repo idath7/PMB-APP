@@ -25,6 +25,7 @@ import { AppModal } from '../../../components/ui/AppModal';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { CustomSelect } from '../../../components/ui/CustomSelect';
 import { ToggleRow } from '../../../components/ui/ToggleSwitch';
+import { findSavedUrlForBasePath, useSyncedLastViewState } from '../../../hooks/useLastViewQuery';
 import { usePermission } from '../../../hooks/usePermission';
 import { useDateFormat } from '../../../lib/datetime';
 import type { CustomFieldValues, FormFieldItem, SharedProps } from '../../../types/spmb';
@@ -172,6 +173,13 @@ export default function RegistrationShow({
     const { can } = usePermission();
     const confirm = useConfirm();
     const { formatDateLong } = useDateFormat();
+    const syncedLastView = useSyncedLastViewState(
+        page.props.lastViewUrl,
+        page.props.lastWorkingView,
+        page.props.recentViews,
+    );
+    const backToRegistrationsHref =
+        findSavedUrlForBasePath(syncedLastView.recentViews, '/admin/registrations') ?? '/admin/registrations';
     const [uploadingReqId, setUploadingReqId] = useState<number | null>(null);
     const [copiedResetPwd, setCopiedResetPwd] = useState(false);
     const [acceptModalOpen, setAcceptModalOpen] = useState(false);
@@ -398,7 +406,7 @@ export default function RegistrationShow({
                 icon={<ClipboardCheck className="h-6 w-6" />}
                 iconBgClass="bg-[#01a9ac]"
                 breadcrumbs={[
-                    { label: 'Verifikasi Pendaftar', href: '/admin/registrations' },
+                    { label: 'Verifikasi Pendaftar', href: backToRegistrationsHref },
                     { label: registration.registration_number || `#${registration.id}` },
                 ]}
                 actions={
@@ -459,7 +467,7 @@ export default function RegistrationShow({
                             </button>
                         )}
                         <Link
-                            href="/admin/registrations"
+                            href={backToRegistrationsHref}
                             className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--surface-card)] px-3.5 py-2 text-[13px] font-semibold hover:border-[#01a9ac] hover:text-[#01a9ac]"
                         >
                             <ArrowLeft className="h-4 w-4" />

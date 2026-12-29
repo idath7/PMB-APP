@@ -2,6 +2,23 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.33.0] - 2026-12-29
+
+### Ditambahkan
+- **Optimalisasi `session lastview` Menyeluruh di Seluruh Halaman Aplikasi (23 Halaman Admin + 2 Halaman Pendaftar):**
+  - Menambahkan migrasi PostgreSQL 19+ (`last_working_url` & `recent_views_json` pada `user_preferences`) untuk menyimpan jejak halaman kerja non-beranda terakhir serta riwayat hingga **15 menu unik per base-path** tanpa menambah tabel baru dan dengan 0 penulisan DB tambahan saat URL tidak berubah.
+  - Menambahkan endpoint sinkronisasi ringan terproteksi CSRF & rate-limit (`PUT/DELETE /admin/preferences/last-view` dan `PUT/DELETE /preferences/last-view`) agar perpindahan tab, langkah wizard, pilihan item, filter, dan paginasi client-side langsung tersimpan ke sesi dan database.
+  - Menerapkan **Guard 4-Lapis (`resolve_safe_last_view_url`)** pada seluruh alur autentikasi Admin & Pendaftar (login kata sandi, OTP WhatsApp, pemilih akun, serta redirect pengguna yang sudah masuk): sanitasi anti *open redirect* & batas role, verifikasi permission RBAC aktif, verifikasi modul aktif (Pembayaran, Seleksi, Daftar Ulang, Jurusan), serta verifikasi eksistensi & `scoped_major_id` untuk rute detail `/admin/registrations/{id}` agar login ulang tidak pernah mendarat di `403` maupun `404`.
+  - Menghadirkan **Memori Per-Menu pada Sidebar & Tombol Kembali** (pindah antar menu otomatis memulihkan filter/tab terakhir menu tujuan; klik ulang menu yang sedang aktif mereset ke tampilan awal; breadcrumb & tombol Kembali di Detail Pendaftar serta Profil Peserta mengarah ke URL terakhir menu induknya).
+  - Menambahkan **Dropdown Riwayat Terakhir Dilihat** (5 halaman terakhir + waktu relatif + tombol *Bersihkan*) pada top navbar desktop & drawer mobile, **Strip "Lanjutkan Terakhir Dilihat"** di Dashboard Admin, serta **pemulihan posisi scroll global** berbasis `sessionStorage` yang dibersihkan otomatis saat logout.
+  - Menyelaraskan sinkronisasi URL & `lastview` pada seluruh halaman client-state: Kelola Portal (`?tab=`), Pengaturan (`?tab=`), Kelola Formulir (`?tab=&section=&q=`), Jalur & Syarat (`?track=&tab=`), Hak Akses & Role (`?role=`), Akun Panitia (`?q=`), Daftar Ulang (`?status=&q=&page=`), Seleksi (`?decision=&q=&page=`), Backup & Restore (`?source=&q=&page=&per_page=`), Profil Admin/Peserta (`?tab=biodata|password`), dan Portal Pendaftar (`?step=1..5`).
+
+### Diubah
+- **Redesain Menu Navigasi Halaman Kelola Halaman Portal (`Admin/PortalManager`):**
+  - Mengganti bilah 9 tab horizontal yang meluap di luar layar dengan **Panel Menu Kiri Vertikal Sticky (`248px`) terkelompok dalam 4 kategori** (*Visual & Sorotan*, *Konten Halaman*, *Tampilan & Gaya*, *Lokasi & Pencarian*) sehingga seluruh 9 bagian langsung terlihat sekaligus di desktop tanpa scroll horizontal.
+  - Merapikan penamaan menu yang tumpang tindih (*Alur, Periode & Program* → *Periode & Program*, *Tampilan, Font & Navbar* → *Tipografi & Navbar*, *Helpdesk WA, FAQ & Kontak* → *Helpdesk & FAQ*), menambahkan badge jumlah item & titik status aktif, header bagian aktif + tombol **Simpan Perubahan** cepat di bagian atas, serta indikator perubahan belum disimpan (`isDirty`).
+  - Pada layar HP/tablet (`360px–430px`), mengganti gulir horizontal dengan komponen `CustomSelect` (searchable) + bar navigasi cepat `Bagian X / 9` (`<` / `>`) tanpa *overflow* horizontal dan tanpa `<select>` bawaan browser.
+
 ## [1.32.1] - 2026-12-29
 
 ### Diperbaiki

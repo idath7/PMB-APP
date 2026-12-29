@@ -1,4 +1,4 @@
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
 import {
     ArrowDown,
     ArrowUp,
@@ -30,6 +30,7 @@ import { CustomSelect } from '../../../components/ui/CustomSelect';
 import { DateInput } from '../../../components/ui/DateInput';
 import { NumericInput } from '../../../components/ui/NumericInput';
 import { ToggleRow, ToggleSwitch } from '../../../components/ui/ToggleSwitch';
+import { readUrlEnumParam, readUrlQueryParam, useLastViewQuerySync } from '../../../hooks/useLastViewQuery';
 import type {
     CustomFieldValues,
     FormConfigData,
@@ -37,6 +38,7 @@ import type {
     FormFieldOption,
     PrintableFormSheetData,
     PrintFormConfigData,
+    SharedProps,
 } from '../../../types/spmb';
 
 const SECTION_LABELS: Record<string, string> = {
@@ -105,11 +107,35 @@ export default function FormFieldsIndex({
     blankFormPreview,
     openwaEnabled,
 }: FormFieldsPageProps) {
+    const page = usePage<SharedProps>();
     const confirm = useConfirm();
-    const [mainTab, setMainTab] = useState<'fields' | 'customize' | 'preview' | 'print'>('fields');
+    const [mainTab, setMainTab] = useState<'fields' | 'customize' | 'preview' | 'print'>(() =>
+        readUrlEnumParam('tab', ['fields', 'customize', 'preview', 'print'] as const, 'fields'),
+    );
     const [uploadingPrintSlot, setUploadingPrintSlot] = useState<string | null>(null);
-    const [activeSection, setActiveSection] = useState<string>('all');
-    const [searchTerm, setSearchTerm] = useState('');
+    const [activeSection, setActiveSection] = useState<string>(() =>
+        readUrlEnumParam('section', ['all', 'biodata', 'asal_sekolah', 'orang_tua', 'tambahan'] as const, 'all'),
+    );
+    const [searchTerm, setSearchTerm] = useState(() => readUrlQueryParam('q') ?? '');
+
+    useEffect(() => {
+        const nextTab = readUrlEnumParam('tab', ['fields', 'customize', 'preview', 'print'] as const, 'fields');
+        const nextSection = readUrlEnumParam(
+            'section',
+            ['all', 'biodata', 'asal_sekolah', 'orang_tua', 'tambahan'] as const,
+            'all',
+        );
+        const nextQ = readUrlQueryParam('q') ?? '';
+        setMainTab((prev) => (prev === nextTab ? prev : nextTab));
+        setActiveSection((prev) => (prev === nextSection ? prev : nextSection));
+        setSearchTerm((prev) => (prev === nextQ ? prev : nextQ));
+    }, [page.url]);
+
+    useLastViewQuerySync({
+        tab: mainTab === 'fields' ? null : mainTab,
+        section: activeSection === 'all' ? null : activeSection,
+        q: searchTerm.trim() || null,
+    });
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<FormFieldItem | null>(null);
     const [optionRows, setOptionRows] = useState<FormFieldOption[]>([]);

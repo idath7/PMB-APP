@@ -1,12 +1,19 @@
-import { Head, router } from '@inertiajs/react';
+import { Head, router, usePage } from '@inertiajs/react';
 import { CheckCircle2, RotateCcw, Search, UserCheck, X, XCircle } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AdmintyCard } from '../../../components/adminty/AdmintyCard';
 import { PageHeader } from '../../../components/adminty/PageHeader';
 import { CustomSelect } from '../../../components/ui/CustomSelect';
 import { DataPagination } from '../../../components/ui/DataPagination';
 import { useClientPagination } from '../../../hooks/useClientPagination';
+import {
+    readUrlEnumParam,
+    readUrlIntParam,
+    readUrlQueryParam,
+    useLastViewQuerySync,
+} from '../../../hooks/useLastViewQuery';
 import { useDateFormat } from '../../../lib/datetime';
+import type { SharedProps } from '../../../types/spmb';
 
 interface ReregistrationRow {
     id: number;
@@ -32,10 +39,13 @@ interface ReregistrationsIndexProps {
 }
 
 export default function ReregistrationsIndex({ reregistrations }: ReregistrationsIndexProps) {
+    const page = usePage<SharedProps>();
     const { formatDateTime } = useDateFormat();
     const [notes, setNotes] = useState<Record<number, string>>({});
-    const [search, setSearch] = useState('');
-    const [statusFilter, setStatusFilter] = useState('all');
+    const [search, setSearch] = useState(() => readUrlQueryParam('q') ?? '');
+    const [statusFilter, setStatusFilter] = useState<string>(() =>
+        readUrlEnumParam('status', ['all', 'pending', 'confirmed', 'verified', 'withdrawn'] as const, 'all'),
+    );
 
     const filteredRows = useMemo(() => {
         const needle = search.trim().toLowerCase();
@@ -52,8 +62,32 @@ export default function ReregistrationsIndex({ reregistrations }: Reregistration
         });
     }, [reregistrations, search, statusFilter]);
 
-    const pagination = useClientPagination(filteredRows, 25);
+    const pagination = useClientPagination(filteredRows, 25, {
+        initialPage: readUrlIntParam('page', 1, 1),
+        initialPerPage: readUrlIntParam('per_page', 25, 10, 200),
+    });
     const hasFilter = Boolean(search.trim() || statusFilter !== 'all');
+
+    useEffect(() => {
+        const nextQ = readUrlQueryParam('q') ?? '';
+        const nextStatus = readUrlEnumParam(
+            'status',
+            ['all', 'pending', 'confirmed', 'verified', 'withdrawn'] as const,
+            'all',
+        );
+        const nextPage = readUrlIntParam('page', 1, 1);
+        setSearch((prev) => (prev === nextQ ? prev : nextQ));
+        setStatusFilter((prev) => (prev === nextStatus ? prev : nextStatus));
+        pagination.setPage(nextPage);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [page.url]);
+
+    useLastViewQuerySync({
+        status: statusFilter === 'all' ? null : statusFilter,
+        q: search.trim() || null,
+        page: pagination.meta.current_page > 1 ? pagination.meta.current_page : null,
+        per_page: pagination.meta.per_page !== 25 ? pagination.meta.per_page : null,
+    });
 
     function handleAction(id: number, action: 'verify' | 'withdraw') {
         router.put(

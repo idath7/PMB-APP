@@ -88,7 +88,7 @@ impl inertia::Middleware for HandleInertiaRequests {
 
         let share_changelog = is_admin_panel_route && user.as_ref().is_some_and(User::is_admin_panel_user);
 
-        let (auth_prop, theme_prop, last_view_url, notifications_summary) = if let Some(user) = user {
+        let (auth_prop, theme_prop, last_view_state, notifications_summary) = if let Some(user) = user {
             let is_admin = user.is_admin_panel_user();
             let audience = if is_admin { AUDIENCE_ADMIN } else { AUDIENCE_APPLICANT };
 
@@ -106,10 +106,8 @@ impl inertia::Middleware for HandleInertiaRequests {
 
             let ((roles, permissions), unread_count, pref) = tokio::try_join!(rbac_fut, unread_fut, pref_fut)?;
 
-            let last_url = pref
-                .as_ref()
-                .and_then(|p| p.last_visited_url.as_deref())
-                .and_then(|u| last_view::sanitize_last_view_url(u, is_admin));
+            let last_view_state =
+                last_view::build_shared_last_view_state(&user, &school, &permissions, pref.as_ref(), is_admin);
 
             let theme = if let Some(pref) = pref {
                 ThemePreferenceProp {
@@ -149,7 +147,7 @@ impl inertia::Middleware for HandleInertiaRequests {
                 permissions,
             };
 
-            (auth, theme, last_url, NotificationsSummaryProp { unread_count })
+            (auth, theme, last_view_state, NotificationsSummaryProp { unread_count })
         } else {
             (
                 AuthProp {
@@ -165,7 +163,7 @@ impl inertia::Middleware for HandleInertiaRequests {
                     active_accent: "#FE8A7D".to_owned(),
                     sidebar_collapsed: false,
                 },
-                None,
+                last_view::LastViewState::default(),
                 NotificationsSummaryProp { unread_count: 0 },
             )
         };
@@ -207,7 +205,9 @@ impl inertia::Middleware for HandleInertiaRequests {
             name => app_name,
             appVersion => version::APP_VERSION,
             changelog => changelog_releases,
-            lastViewUrl => last_view_url,
+            lastViewUrl => last_view_state.last_view_url,
+            lastWorkingView => last_view_state.last_working_view,
+            recentViews => last_view_state.recent_views,
             auth => auth_prop,
             school => school_prop,
             themePreference => theme_prop,

@@ -19,7 +19,7 @@ use crate::jobs;
 use crate::models::{
     AcademicYear, AdmissionTrack, AdmissionWave, AuthOtp, FormConfig, FormField, OTP_PURPOSE_ADMIN_PASSWORD_RESET,
     OTP_PURPOSE_ADMIN_WA_LOGIN, OTP_PURPOSE_PASSWORD_RESET, OTP_PURPOSE_WA_LOGIN, OTP_TTL_MINUTES, PortalContent,
-    PortalTypographyView, Registration, SchoolSetting, User, UserPreference, WaveTrack,
+    PortalTypographyView, Registration, SchoolSetting, User, WaveTrack,
 };
 use crate::support::{admin_auth, digits};
 
@@ -928,26 +928,34 @@ async fn finish_applicant_login(
         }),
     )?;
 
-    let saved_last_view = UserPreference::query()
-        .filter(UserPreference::user_id.eq(user.id))
-        .first()
-        .await?
-        .and_then(|pref| pref.last_visited_url)
-        .and_then(|url| last_view::sanitize_last_view_url(&url, false));
+    let explicit_intended = request
+        .session()
+        .ok()
+        .and_then(|s| s.pull::<String>(last_view::APPLICANT_INTENDED_SESSION_KEY));
 
-    let has_intended = request
+    if let Some(raw_intended) = explicit_intended
+        && let Some(safe_intended) = last_view::resolve_safe_intended_url(&user, &raw_intended, false).await?
+    {
+        if let Ok(session) = request.session() {
+            session.put(last_view::APPLICANT_LAST_VIEW_SESSION_KEY, &safe_intended);
+        }
+        return Ok(Redirect::to(safe_intended));
+    }
+
+    let has_framework_intended = request
         .session()
         .ok()
         .is_some_and(|s| s.has("url.intended") || s.has("_intended") || s.has("intended"));
 
-    if !has_intended && let Some(last_url) = saved_last_view {
-        if let Ok(session) = request.session() {
-            session.put(last_view::APPLICANT_LAST_VIEW_SESSION_KEY, &last_url);
-        }
-        return Ok(Redirect::to(last_url));
+    if has_framework_intended {
+        return Ok(Redirect::intended(applicant::portal::index, ()));
     }
 
-    Ok(Redirect::intended(applicant::portal::index, ()))
+    let target = last_view::resolve_safe_last_view_url(&user, false).await?;
+    if let Ok(session) = request.session() {
+        session.put(last_view::APPLICANT_LAST_VIEW_SESSION_KEY, &target);
+    }
+    Ok(Redirect::to(target))
 }
 
 /// Public Flexible Applicant Login (`POST /login`).
@@ -1551,6 +1559,11 @@ pub async fn logout(auth: Auth<User>, inertia: Inertia, request: Request) -> lar
         .await;
     }
 
+    if let Ok(session) = request.session() {
+        session.forget(last_view::APPLICANT_LAST_VIEW_SESSION_KEY);
+        session.forget(last_view::APPLICANT_INTENDED_SESSION_KEY);
+    }
+
     auth.logout().await?;
     inertia.clear_history();
 
@@ -1682,30 +1695,25 @@ async fn finish_admin_login(
         }),
     )?;
 
-    let intended = request
+    let raw_intended = request
         .session()
         .ok()
-        .and_then(|session| session.pull::<String>(admin_auth::ADMIN_INTENDED_SESSION_KEY))
-        .and_then(|url| last_view::sanitize_last_view_url(&url, true));
+        .and_then(|session| session.pull::<String>(admin_auth::ADMIN_INTENDED_SESSION_KEY));
+
+    let intended = if let Some(raw) = raw_intended {
+        last_view::resolve_safe_intended_url(&user, &raw, true).await?
+    } else {
+        None
+    };
 
     let target = if let Some(intended_url) = intended {
         intended_url
     } else {
-        let saved_last_view = UserPreference::query()
-            .filter(UserPreference::user_id.eq(user.id))
-            .first()
-            .await?
-            .and_then(|pref| pref.last_visited_url)
-            .and_then(|url| last_view::sanitize_last_view_url(&url, true));
-
-        if let Some(last_url) = saved_last_view {
-            if let Ok(session) = request.session() {
-                session.put(last_view::ADMIN_LAST_VIEW_SESSION_KEY, &last_url);
-            }
-            last_url
-        } else {
-            "/admin".to_owned()
+        let resolved = last_view::resolve_safe_last_view_url(&user, true).await?;
+        if let Ok(session) = request.session() {
+            session.put(last_view::ADMIN_LAST_VIEW_SESSION_KEY, &resolved);
         }
+        resolved
     };
 
     Ok(Redirect::to(target).with_cookie(admin_cookie))

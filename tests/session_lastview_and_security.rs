@@ -516,3 +516,233 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
 
     Ok(())
 }
+
+#[laravel::test]
+async fn comprehensive_lastview_sync_anti_overwrite_and_recent_views_deduplication(
+    app: Application,
+) -> laravel::Result<()> {
+    app.seed(seeders::rbac).await;
+    app.seed(seeders::spmb_master).await;
+
+    let admin = User::factory().super_admin().create().await?;
+
+    // 1. Visit filtered registrations list (server GET)
+    app.get("/admin/registrations?status=submitted&page=2")
+        .acting_as(&admin)
+        .await
+        .assert_ok();
+
+    // 2. Sync client-side tabs across Portal Manager & Settings via PUT /admin/preferences/last-view
+    app.put("/admin/preferences/last-view")
+        .acting_as(&admin)
+        .json(serde_json::json!({ "url": "/admin/portal-manager?tab=seo" }))
+        .await
+        .assert_ok();
+
+    // Switching tabs on the SAME base_path deduplicates instead of flooding recent_views
+    let sync_loc = app
+        .put("/admin/preferences/last-view")
+        .acting_as(&admin)
+        .json(serde_json::json!({ "url": "/admin/portal-manager?tab=location" }))
+        .await;
+    sync_loc.assert_ok();
+    let loc_body: serde_json::Value = sync_loc.json();
+    assert_eq!(loc_body["lastViewUrl"], "/admin/portal-manager?tab=location");
+    assert_eq!(loc_body["lastWorkingView"]["label"], "Kelola Portal · Lokasi & Peta");
+    let recent_after_loc = loc_body["recentViews"].as_array().expect("recentViews array");
+    let portal_entries = recent_after_loc
+        .iter()
+        .filter(|item| item["base_path"] == "/admin/portal-manager")
+        .count();
+    assert_eq!(portal_entries, 1, "same base_path must be deduplicated in recent_views");
+
+    app.put("/admin/preferences/last-view")
+        .acting_as(&admin)
+        .json(serde_json::json!({ "url": "/admin/settings?tab=openwa" }))
+        .await
+        .assert_ok();
+
+    // 3. Opening bare /admin Dashboard must NOT overwrite last_working_url
+    let dashboard = app.get("/admin").acting_as(&admin).await;
+    dashboard.assert_ok();
+    dashboard
+        .assert_inertia()
+        .component("Admin/Dashboard")
+        .equals("lastWorkingView.url", "/admin/settings?tab=openwa")
+        .equals("lastWorkingView.label", "Pengaturan · WhatsApp (OpenWA)");
+
+    let pref = UserPreference::query()
+        .filter(UserPreference::user_id.eq(admin.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(pref.last_visited_url.as_deref(), Some("/admin"));
+    assert_eq!(pref.last_working_url.as_deref(), Some("/admin/settings?tab=openwa"));
+
+    // 4. Sync Portal Manager SEO tab and verify fresh login lands right back on ?tab=seo
+    app.put("/admin/preferences/last-view")
+        .acting_as(&admin)
+        .json(serde_json::json!({ "url": "/admin/portal-manager?tab=seo" }))
+        .await
+        .assert_ok();
+
+    app.post("/panitia/auth")
+        .form([("email", admin.email.as_str()), ("password", "password")])
+        .await
+        .assert_redirect_to("/admin/portal-manager?tab=seo");
+
+    // 5. Clearing history via DELETE wipes recentViews & lastWorkingView cleanly
+    let cleared = app.delete("/admin/preferences/last-view").acting_as(&admin).await;
+    cleared.assert_ok();
+    let cleared_body: serde_json::Value = cleared.json();
+    assert!(cleared_body["lastWorkingView"].is_null());
+    assert_eq!(cleared_body["recentViews"].as_array().map(Vec::len), Some(0));
+
+    let pref_after_clear = UserPreference::query()
+        .filter(UserPreference::user_id.eq(admin.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(pref_after_clear.last_working_url, None);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn lastview_four_layer_guard_prevents_403_and_404_on_revoked_permissions_disabled_modules_and_deleted_entities(
+    app: Application,
+) -> laravel::Result<()> {
+    use app::models::{AdmissionWorkflowConfig, RecentViewItem, RecentViewList, SchoolSetting};
+
+    app.seed(seeders::rbac).await;
+    app.seed(seeders::spmb_master).await;
+
+    // Layer 2 (RBAC permission check): admin with NO roles/permissions cannot be bounced into /admin/backups (403)
+    let limited_admin = User::factory().admin().create().await?;
+    create!(UserPreference {
+        user_id: limited_admin.id,
+        last_visited_url: Some("/admin/backups?source=upload".to_owned()),
+        last_working_url: Some("/admin/backups?source=upload".to_owned()),
+        recent_views_json: Some(RecentViewList(vec![RecentViewItem {
+            url: "/admin/backups?source=upload".to_owned(),
+            base_path: "/admin/backups".to_owned(),
+            label: "Backup & Restore · Unggahan".to_owned(),
+            section: "Pengaturan & Akses".to_owned(),
+            visited_at: 1_700_000_000,
+        }])),
+    })
+    .await?;
+
+    // Syncing forbidden URL via PUT is ignored cleanly
+    app.put("/admin/preferences/last-view")
+        .acting_as(&limited_admin)
+        .json(serde_json::json!({ "url": "/admin/settings?tab=openwa" }))
+        .await
+        .assert_ok();
+
+    // Without dashboard.view, login safely lands on /admin/profile (zero 403!)
+    app.post("/panitia/auth")
+        .form([("email", limited_admin.email.as_str()), ("password", "password")])
+        .await
+        .assert_redirect_to("/admin/profile");
+
+    // Layer 3 (Active module guard): disabling payment & selection modules skips /admin/payments
+    let mut school = SchoolSetting::current().await?;
+    let wf = AdmissionWorkflowConfig {
+        selection_module_enabled: false,
+        ..Default::default()
+    };
+    update!(school {
+        payment_module_enabled: false,
+        admission_config_json: Some(wf),
+    })
+    .await?;
+
+    let super_admin = User::factory().super_admin().create().await?;
+    let mut sa_pref = create!(UserPreference {
+        user_id: super_admin.id,
+        last_visited_url: Some("/admin/payments?status=pending".to_owned()),
+        last_working_url: Some("/admin/payments?status=pending".to_owned()),
+    })
+    .await?;
+
+    app.post("/panitia/auth")
+        .form([("email", super_admin.email.as_str()), ("password", "password")])
+        .await
+        .assert_redirect_to("/admin");
+
+    // Layer 4 (Entity existence guard): deleted / nonexistent /admin/registrations/{id} falls back to /admin/registrations
+    update!(sa_pref {
+        last_visited_url: Some("/admin/registrations/999999".to_owned()),
+        last_working_url: Some("/admin/registrations/999999".to_owned()),
+    })
+    .await?;
+
+    app.post("/panitia/auth")
+        .form([("email", super_admin.email.as_str()), ("password", "password")])
+        .await
+        .assert_redirect_to("/admin/registrations");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn applicant_lastview_step_sync_redirect_and_cross_role_isolation(app: Application) -> laravel::Result<()> {
+    app.seed(seeders::rbac).await;
+    app.seed(seeders::spmb_master).await;
+
+    let applicant = User::factory().create().await?;
+
+    // Sync wizard step via PUT /preferences/last-view
+    let res = app
+        .put("/preferences/last-view")
+        .acting_as(&applicant)
+        .json(serde_json::json!({ "url": "/portal?step=3" }))
+        .await;
+    res.assert_ok();
+    let body: serde_json::Value = res.json();
+    assert_eq!(body["lastViewUrl"], "/portal?step=3");
+    assert_eq!(body["lastWorkingView"]["label"], "Portal Pendaftar · Unggah Berkas");
+
+    // Cross-role injection (/admin/*) and open-redirect attempts must be ignored
+    app.put("/preferences/last-view")
+        .acting_as(&applicant)
+        .json(serde_json::json!({ "url": "/admin/settings?tab=openwa" }))
+        .await
+        .assert_ok();
+    app.put("/preferences/last-view")
+        .acting_as(&applicant)
+        .json(serde_json::json!({ "url": "https://evil.example/portal" }))
+        .await
+        .assert_ok();
+
+    let pref = UserPreference::query()
+        .filter(UserPreference::user_id.eq(applicant.id))
+        .first_or_fail()
+        .await?;
+    assert_eq!(pref.last_visited_url.as_deref(), Some("/portal?step=3"));
+
+    // Fresh applicant login redirects directly to /portal?step=3
+    app.post("/login")
+        .form([("identifier", applicant.email.as_str()), ("password", "password")])
+        .await
+        .assert_redirect_to("/portal?step=3");
+
+    // Already-authenticated applicant hitting /login also redirects to /portal?step=3
+    app.get("/login")
+        .acting_as(&applicant)
+        .await
+        .assert_redirect_to("/portal?step=3");
+
+    // Profile tab sync persists across applicant login too
+    app.put("/preferences/last-view")
+        .acting_as(&applicant)
+        .json(serde_json::json!({ "url": "/portal/profile?tab=password" }))
+        .await
+        .assert_ok();
+
+    app.post("/login")
+        .form([("identifier", applicant.email.as_str()), ("password", "password")])
+        .await
+        .assert_redirect_to("/portal/profile?tab=password");
+
+    Ok(())
+}

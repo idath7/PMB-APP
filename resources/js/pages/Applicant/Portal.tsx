@@ -28,6 +28,8 @@ import { CustomSelect } from '../../components/ui/CustomSelect';
 import { DateInput } from '../../components/ui/DateInput';
 import { NotificationBellDropdown } from '../../components/ui/NotificationBellDropdown';
 import { NumericInput } from '../../components/ui/NumericInput';
+import { readUrlIntParam, useLastViewQuerySync } from '../../hooks/useLastViewQuery';
+import { clearScrollMemory, useScrollMemory } from '../../hooks/useScrollMemory';
 import { useTheme } from '../../hooks/useTheme';
 import { useDateFormat } from '../../lib/datetime';
 import type {
@@ -377,7 +379,28 @@ export default function Portal({
         requiredDocsComplete,
     ]);
 
-    const [activeStep, setActiveStep] = useState<number>(initialStep);
+    const [activeStep, setActiveStep] = useState<number>(() => {
+        const fromUrl = readUrlIntParam('step', 0, 1, 5);
+        if (fromUrl >= 1) {
+            if (fromUrl > 1 && !registration) return 1;
+            if (fromUrl === 5 && !requiresPayment) return initialStep;
+            return fromUrl;
+        }
+        return initialStep;
+    });
+
+    useScrollMemory(page.url, Boolean(auth.user));
+
+    useLastViewQuerySync({ step: registration ? activeStep : null }, { audience: 'applicant' });
+
+    useEffect(() => {
+        const fromUrl = readUrlIntParam('step', 0, 1, 5);
+        if (fromUrl >= 1) {
+            if (fromUrl > 1 && !registration) return;
+            if (fromUrl === 5 && !requiresPayment) return;
+            setActiveStep((prev) => (prev === fromUrl ? prev : fromUrl));
+        }
+    }, [page.url, registration, requiresPayment]);
     const [uploadingReqId, setUploadingReqId] = useState<number | null>(null);
     const [uploadError, setUploadError] = useState<string | null>(null);
 
@@ -666,7 +689,10 @@ export default function Portal({
 
                         <button
                             type="button"
-                            onClick={() => router.post('/logout')}
+                            onClick={() => {
+                                clearScrollMemory();
+                                router.post('/logout');
+                            }}
                             className="inline-flex cursor-pointer items-center gap-1.5 rounded-[2px] bg-[#fe5d70] px-3 py-1.5 text-[12px] font-semibold text-white hover:opacity-90"
                         >
                             <LogOut className="h-3.5 w-3.5" />

@@ -556,11 +556,21 @@ export interface NotificationsSummary {
     unread_count: number;
 }
 
+export interface RecentViewItem {
+    url: string;
+    base_path: string;
+    label: string;
+    section: string;
+    visited_at: number;
+}
+
 export interface SharedProps {
     name: string;
     appVersion: string;
     changelog: ChangelogRelease[];
     lastViewUrl: string | null;
+    lastWorkingView?: RecentViewItem | null;
+    recentViews?: RecentViewItem[];
     auth: AuthState;
     school: SchoolSummary;
     themePreference: ThemePreferenceState;

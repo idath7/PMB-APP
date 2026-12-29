@@ -1,13 +1,20 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Award, CheckCircle2, GraduationCap, Play, RotateCcw, Search, ShieldCheck, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AdmintyCard } from '../../../components/adminty/AdmintyCard';
 import { PageHeader } from '../../../components/adminty/PageHeader';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { CustomSelect } from '../../../components/ui/CustomSelect';
 import { DataPagination } from '../../../components/ui/DataPagination';
 import { useClientPagination } from '../../../hooks/useClientPagination';
+import {
+    readUrlEnumParam,
+    readUrlIntParam,
+    readUrlQueryParam,
+    useLastViewQuerySync,
+} from '../../../hooks/useLastViewQuery';
 import { usePermission } from '../../../hooks/usePermission';
+import type { SharedProps } from '../../../types/spmb';
 
 interface WaveOption {
     id: number;
@@ -65,12 +72,19 @@ export default function SelectionIndex({
     selectedRun,
     results,
 }: SelectionIndexProps) {
+    const page = usePage<SharedProps>();
     const { can } = usePermission();
     const confirm = useConfirm();
     const [reserveSlots, setReserveSlots] = useState(0);
     const [busy, setBusy] = useState(false);
-    const [search, setSearch] = useState('');
-    const [decisionFilter, setDecisionFilter] = useState('all');
+    const [search, setSearch] = useState(() => readUrlQueryParam('q') ?? '');
+    const [decisionFilter, setDecisionFilter] = useState<string>(() =>
+        readUrlEnumParam(
+            'decision',
+            ['all', 'accepted', 'reserve', 'waitlist', 'not_accepted', 'rejected'] as const,
+            'all',
+        ),
+    );
 
     const filteredResults = useMemo(() => {
         const needle = search.trim().toLowerCase();
@@ -88,8 +102,32 @@ export default function SelectionIndex({
         });
     }, [results, search, decisionFilter]);
 
-    const pagination = useClientPagination(filteredResults, 25);
+    const pagination = useClientPagination(filteredResults, 25, {
+        initialPage: readUrlIntParam('page', 1, 1),
+        initialPerPage: readUrlIntParam('per_page', 25, 10, 200),
+    });
     const hasFilter = Boolean(search.trim() || decisionFilter !== 'all');
+
+    useEffect(() => {
+        const nextQ = readUrlQueryParam('q') ?? '';
+        const nextDecision = readUrlEnumParam(
+            'decision',
+            ['all', 'accepted', 'reserve', 'waitlist', 'not_accepted', 'rejected'] as const,
+            'all',
+        );
+        const nextPage = readUrlIntParam('page', 1, 1);
+        setSearch((prev) => (prev === nextQ ? prev : nextQ));
+        setDecisionFilter((prev) => (prev === nextDecision ? prev : nextDecision));
+        pagination.setPage(nextPage);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [page.url]);
+
+    useLastViewQuerySync({
+        decision: decisionFilter === 'all' ? null : decisionFilter,
+        q: search.trim() || null,
+        page: pagination.meta.current_page > 1 ? pagination.meta.current_page : null,
+        per_page: pagination.meta.per_page !== 25 ? pagination.meta.per_page : null,
+    });
 
     async function handleRun(endpoint: '/admin/selection/simulate' | '/admin/selection/finalize') {
         if (!selectedWaveId) return;

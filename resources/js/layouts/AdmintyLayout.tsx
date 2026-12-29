@@ -38,12 +38,15 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AdminEngineFooter } from '../components/adminty/AdminEngineFooter';
 import { CustomizerDrawer } from '../components/adminty/CustomizerDrawer';
+import { RecentViewsDropdown } from '../components/adminty/RecentViewsDropdown';
 import { ChangelogModal } from '../components/ui/ChangelogModal';
 import { ControlledNotificationBellDropdown } from '../components/ui/NotificationBellDropdown';
 import { OverlayScrollArea } from '../components/ui/OverlayScrollArea';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence';
+import { findSavedUrlForBasePath, useSyncedLastViewState } from '../hooks/useLastViewQuery';
 import { useNotificationBell } from '../hooks/useNotificationBell';
 import { usePermission } from '../hooks/usePermission';
+import { clearScrollMemory, useScrollMemory } from '../hooks/useScrollMemory';
 import { useTheme } from '../hooks/useTheme';
 import type { SharedProps } from '../types/spmb';
 
@@ -69,19 +72,24 @@ interface NavSection {
 
 export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
     const page = usePage<SharedProps>();
-    const { school, name, appVersion, changelog, notificationsSummary } = page.props;
+    const { school, name, appVersion, changelog, notificationsSummary, lastViewUrl, lastWorkingView, recentViews } =
+        page.props;
     const { user, roles, isSuperAdmin, can } = usePermission();
     const theme = useTheme();
     const notifBell = useNotificationBell('admin', notificationsSummary?.unread_count ?? 0, Boolean(user));
+    const syncedLastView = useSyncedLastViewState(lastViewUrl, lastWorkingView, recentViews);
 
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [notifCloseSignal, setNotifCloseSignal] = useState(0);
+    const [recentCloseSignal, setRecentCloseSignal] = useState(0);
     const [profileOpen, setProfileOpen] = useState(false);
     const [changelogOpen, setChangelogOpen] = useState(false);
     const [hasToggledSidebar, setHasToggledSidebar] = useState(false);
+
+    useScrollMemory(page.url, Boolean(user));
 
     const dropdownRef = useRef<HTMLDivElement>(null);
     const searchInputRef = useRef<HTMLInputElement>(null);
@@ -410,6 +418,7 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
                             href="/admin/logout"
                             method="post"
                             as="button"
+                            onClick={() => clearScrollMemory()}
                             aria-label="Keluar"
                             title="Keluar"
                             className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-[4px] bg-[#fe5d70]/20 text-[#fe5d70] hover:bg-[#fe5d70] hover:text-white"
@@ -528,13 +537,29 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
                             )}
                         </button>
 
+                        {/* Recent Views / Terakhir Dilihat Dropdown */}
+                        <RecentViewsDropdown
+                            recentViews={syncedLastView.recentViews}
+                            currentFullUrl={page.url}
+                            externalCloseSignal={recentCloseSignal}
+                            onOpenChange={(open) => {
+                                if (open) {
+                                    setProfileOpen(false);
+                                    setNotifCloseSignal((n) => n + 1);
+                                }
+                            }}
+                        />
+
                         {/* Notification Bell (shared live stream) */}
                         <ControlledNotificationBellDropdown
                             audience="admin"
                             bell={notifBell}
                             externalCloseSignal={notifCloseSignal}
                             onOpenChange={(open) => {
-                                if (open) setProfileOpen(false);
+                                if (open) {
+                                    setProfileOpen(false);
+                                    setRecentCloseSignal((n) => n + 1);
+                                }
                             }}
                         />
 
@@ -545,6 +570,7 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
                                 onClick={() => {
                                     setProfileOpen((prev) => !prev);
                                     setNotifCloseSignal((n) => n + 1);
+                                    setRecentCloseSignal((n) => n + 1);
                                 }}
                                 className="flex cursor-pointer items-center gap-2.5"
                             >
@@ -627,7 +653,10 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
                                         href="/admin/logout"
                                         method="post"
                                         as="button"
-                                        onClick={() => setProfileOpen(false)}
+                                        onClick={() => {
+                                            clearScrollMemory();
+                                            setProfileOpen(false);
+                                        }}
                                         className="flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left text-[13px] text-[#fe5d70] transition-colors hover:bg-[#fe5d70]/10"
                                     >
                                         <LogOut className="h-4 w-4" />
@@ -671,6 +700,39 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
                         <div className="truncate text-[11px] opacity-75">{primaryRoleLabel}</div>
                     </div>
                 </div>
+
+                {/* Mobile Quick Recent Views Strip inside Drawer */}
+                {syncedLastView.recentViews.filter((item) => item.url !== page.url).length > 0 && (
+                    <div
+                        className={`border-b px-4 py-2.5 lg:hidden ${
+                            isLightSidebar ? 'border-[var(--border-default)]' : 'border-white/10'
+                        }`}
+                    >
+                        <div className="mb-1.5 flex items-center gap-1.5 text-[10.5px] font-bold tracking-[0.06em] uppercase opacity-70">
+                            <History className="h-3 w-3 text-[#01a9ac]" />
+                            <span>Terakhir Dilihat</span>
+                        </div>
+                        <div className="space-y-1">
+                            {syncedLastView.recentViews
+                                .filter((item) => item.url !== page.url)
+                                .slice(0, 3)
+                                .map((item) => (
+                                    <Link
+                                        key={`mob-recent-${item.base_path}`}
+                                        href={item.url}
+                                        onClick={() => setMobileMenuOpen(false)}
+                                        className={`block truncate rounded-[3px] px-2 py-1 text-[12px] font-medium transition-colors ${
+                                            isLightSidebar
+                                                ? 'bg-[#f6f7fb] text-[#404E67] hover:text-[#01a9ac]'
+                                                : 'bg-white/[0.06] text-white/90 hover:bg-white/[0.12]'
+                                        }`}
+                                    >
+                                        {item.label}
+                                    </Link>
+                                ))}
+                        </div>
+                    </div>
+                )}
 
                 {/* Adminty-style slim auto-hide overlay scrollbar (0px width shift on menu items) */}
                 <OverlayScrollArea
@@ -749,11 +811,17 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
                                             </>
                                         );
 
+                                        const resolvedHref =
+                                            item.href && !active
+                                                ? (findSavedUrlForBasePath(syncedLastView.recentViews, item.href) ??
+                                                  item.href)
+                                                : item.href;
+
                                         return (
                                             <li key={item.label} className="relative">
-                                                {item.href && !item.upcoming ? (
+                                                {resolvedHref && !item.upcoming ? (
                                                     <Link
-                                                        href={item.href}
+                                                        href={resolvedHref}
                                                         prefetch
                                                         onClick={() => setMobileMenuOpen(false)}
                                                         title={collapsed ? item.label : undefined}
