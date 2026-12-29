@@ -1,3 +1,4 @@
+use app::actions::rbac;
 use app::jobs::SendWhatsAppJob;
 use app::models::{AuditLog, AuthOtp, NotificationLog, OTP_PURPOSE_WA_LOGIN, SchoolSetting, User};
 use app::seeders;
@@ -22,6 +23,7 @@ async fn admin_wa_otp_is_disabled_by_default_and_can_be_toggled_via_settings(app
     let super_admin = User::factory().super_admin().create().await?;
 
     let mut admin_user = User::factory().admin().create().await?;
+    rbac::assign_role_by_slug(admin_user.id, "verifikator", None).await?;
     update!(admin_user {
         phone: Some("081234567890".to_owned()),
     })

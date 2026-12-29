@@ -15,10 +15,10 @@ permissions:
 
 concurrency:
     group: ci-release-${{ github.ref }}
-    # Aman batalkan run lama di main/PR karena Detect Changes selalu membandingkan HEAD
-    # terhadap revisi commit yang BENAR-BENAR terbit di GHCR :latest (bukan hanya commit terakhir),
-    # sehingga penyesuaian beruntun tidak pernah kehilangan perubahan maupun membuang waktu build lama.
-    cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    # Jangan batalkan run yang sedang in-progress pada main/tag agar update cepat
+    # masuk antrean rapi (queued) tanpa mengganggu/membatalkan proses yang berjalan.
+    # Khusus pull_request tetap boleh cancel-in-progress untuk menghemat runner.
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
     changes:

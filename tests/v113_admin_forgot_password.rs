@@ -1,3 +1,4 @@
+use app::actions::rbac;
 use app::jobs::SendWhatsAppJob;
 use app::models::{
     AuditLog, AuthOtp, NotificationLog, OTP_PURPOSE_ADMIN_WA_LOGIN, OTP_PURPOSE_PASSWORD_RESET, SchoolSetting, User,
@@ -24,6 +25,7 @@ async fn admin_forgot_password_is_opt_in_isolated_and_revokes_old_sessions(app: 
     let super_admin = User::factory().super_admin().create().await?;
 
     let mut admin = User::factory().admin().create().await?;
+    rbac::assign_role_by_slug(admin.id, "verifikator", None).await?;
     update!(admin {
         phone: Some("081277778888".to_owned()),
     })

@@ -306,7 +306,7 @@ async fn environment_compatibility_docker_windows_and_health_route_are_valid(app
             && ci_yml.contains("platforms: linux/amd64")
             && ci_yml.contains("docker/build-push-action@v7")
             && ci_yml.contains("ghcr.io/")
-            && ci_yml.contains("cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}"),
+            && ci_yml.contains("cancel-in-progress: ${{ github.event_name == 'pull_request' }}"),
         ".github/workflows/ci.yml must run unified PostgreSQL 19, Node 26, and test-gated GHCR publish"
     );
     assert!(
