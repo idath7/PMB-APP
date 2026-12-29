@@ -6,6 +6,7 @@ import {
     Copy,
     Database,
     Download,
+    FileArchive,
     HardDrive,
     Loader2,
     Plus,
@@ -15,9 +16,11 @@ import {
     ShieldCheck,
     Terminal,
     Trash2,
+    Upload,
+    X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import type { FormEvent } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import type { ChangeEvent, DragEvent, FormEvent } from 'react';
 import { AdmintyCard } from '../../../components/adminty/AdmintyCard';
 import { KpiCard } from '../../../components/adminty/KpiCard';
 import { PageHeader } from '../../../components/adminty/PageHeader';
@@ -76,9 +79,12 @@ const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => {
     return { value: String(hour), label: `${hh}:00` };
 });
 
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+
 const SOURCE_FILTER_OPTIONS = [
     { value: '', label: 'Semua Sumber Arsip' },
     { value: 'manual', label: 'Backup Manual Panel' },
+    { value: 'upload', label: 'Unggahan Lokal' },
     { value: 'auto', label: 'Backup Terjadwal Harian' },
     { value: 'preupdate', label: 'Pra-Update Terminal' },
     { value: 'prerestore', label: 'Cadangan Darurat Pra-Restore' },
@@ -97,6 +103,8 @@ function sourceBadge(source: string): { label: string; className: string } {
     switch (source) {
         case 'manual':
             return { label: 'Manual Panel', className: 'bg-[#01a9ac]/15 text-[#01a9ac]' };
+        case 'upload':
+            return { label: 'Unggahan Lokal', className: 'bg-[#2dcee3]/15 text-[#0e9aa7]' };
         case 'auto':
             return { label: 'Otomatis Harian', className: 'bg-[#0ac282]/15 text-[#0ac282]' };
         case 'preupdate':
@@ -129,6 +137,12 @@ export default function BackupsIndex({
     const [restoreTarget, setRestoreTarget] = useState<BackupFileEntry | null>(null);
     const [copiedCmd, setCopiedCmd] = useState(false);
 
+    const [uploadModalOpen, setUploadModalOpen] = useState(false);
+    const [uploadMode, setUploadMode] = useState<'archive' | 'restore'>('archive');
+    const [dragActive, setDragActive] = useState(false);
+    const [localFileError, setLocalFileError] = useState<string | null>(null);
+    const fileInputRef = useRef<HTMLInputElement | null>(null);
+
     const createForm = useForm({
         note: '',
         engine: 'native',
@@ -142,6 +156,16 @@ export default function BackupsIndex({
     });
 
     const restoreForm = useForm({
+        confirmation_text: '',
+    });
+
+    const uploadForm = useForm<{
+        file: File | null;
+        note: string;
+        confirmation_text: string;
+    }>({
+        file: null,
+        note: '',
         confirmation_text: '',
     });
 
@@ -217,6 +241,74 @@ export default function BackupsIndex({
         });
     }
 
+    function openUploadModal(initialMode: 'archive' | 'restore' = 'archive') {
+        setUploadMode(initialMode);
+        setLocalFileError(null);
+        setDragActive(false);
+        uploadForm.reset();
+        uploadForm.clearErrors();
+        if (fileInputRef.current) {
+            fileInputRef.current.value = '';
+        }
+        setUploadModalOpen(true);
+    }
+
+    function selectUploadFile(file: File | null) {
+        setLocalFileError(null);
+        uploadForm.clearErrors('file');
+        if (!file) {
+            uploadForm.setData('file', null);
+            return;
+        }
+        const lower = file.name.trim().toLowerCase();
+        if (!lower.endsWith('.sql.gz') && !lower.endsWith('.sql')) {
+            setLocalFileError('Format berkas tidak didukung. Pilih berkas backup berekstensi .sql.gz atau .sql.');
+            uploadForm.setData('file', null);
+            return;
+        }
+        if (file.size <= 0) {
+            setLocalFileError('Berkas yang dipilih kosong.');
+            uploadForm.setData('file', null);
+            return;
+        }
+        if (file.size > MAX_UPLOAD_BYTES) {
+            setLocalFileError('Ukuran berkas melebihi batas maksimal 50 MB.');
+            uploadForm.setData('file', null);
+            return;
+        }
+        uploadForm.setData('file', file);
+    }
+
+    function handleFileInputChange(event: ChangeEvent<HTMLInputElement>) {
+        const picked = event.target.files?.[0] ?? null;
+        selectUploadFile(picked);
+    }
+
+    function handleDrop(event: DragEvent<HTMLDivElement>) {
+        event.preventDefault();
+        setDragActive(false);
+        const dropped = event.dataTransfer.files?.[0] ?? null;
+        selectUploadFile(dropped);
+    }
+
+    function handleSubmitUpload(event: FormEvent) {
+        event.preventDefault();
+        if (!uploadForm.data.file) {
+            setLocalFileError('Pilih berkas backup (.sql.gz atau .sql) terlebih dahulu.');
+            return;
+        }
+        const endpoint = uploadMode === 'restore' ? '/admin/backups/upload-restore' : '/admin/backups/upload';
+        uploadForm.post(endpoint, {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => {
+                setUploadModalOpen(false);
+                uploadForm.reset();
+                setLocalFileError(null);
+            },
+        });
+    }
+
     async function handleDeleteBackup(item: BackupFileEntry) {
         const ok = await confirm({
             title: 'Hapus Arsip Backup',
@@ -246,12 +338,24 @@ export default function BackupsIndex({
 
     return (
         <div className="space-y-6">
-            <Head title="Backup Database" />
+            <Head title="Backup & Restore Database" />
 
             <PageHeader
                 title="Backup & Pemulihan Database"
-                description="Kelola arsip cadangan data SPMB, unduh salinan aman (.sql.gz), atur jadwal harian otomatis, dan pulihkan data saat darurat."
-                breadcrumbs={[{ label: 'Pengaturan & Akses' }, { label: 'Backup Database' }]}
+                description="Kelola arsip cadangan data SPMB, unduh salinan aman (.sql.gz), unggah arsip dari komputer lokal, atur jadwal otomatis, dan pulihkan data saat darurat."
+                breadcrumbs={[{ label: 'Pengaturan & Akses' }, { label: 'Backup & Restore' }]}
+                actions={
+                    canRestore ? (
+                        <button
+                            type="button"
+                            onClick={() => openUploadModal('restore')}
+                            className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-[2px] bg-[#01a9ac] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#018e91]"
+                        >
+                            <Upload className="h-4 w-4" />
+                            <span>Unggah / Restore Arsip</span>
+                        </button>
+                    ) : undefined
+                }
             />
 
             {/* 4 KPI Summary Cards */}
@@ -343,20 +447,32 @@ export default function BackupsIndex({
                                 </div>
                             </div>
 
-                            <button
-                                type="submit"
-                                disabled={createForm.processing}
-                                className="inline-flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-[2px] bg-[#01a9ac] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#018e91] disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                                {createForm.processing ? (
-                                    <Loader2 className="h-4 w-4 animate-spin" />
-                                ) : (
-                                    <Plus className="h-4 w-4" />
+                            <div className="flex flex-col gap-2 sm:flex-row">
+                                <button
+                                    type="submit"
+                                    disabled={createForm.processing}
+                                    className="inline-flex min-h-[42px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-[2px] bg-[#01a9ac] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#018e91] disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                    {createForm.processing ? (
+                                        <Loader2 className="h-4 w-4 animate-spin" />
+                                    ) : (
+                                        <Plus className="h-4 w-4" />
+                                    )}
+                                    <span>
+                                        {createForm.processing ? 'Membuat Arsip Backup...' : 'Buat Backup Sekarang'}
+                                    </span>
+                                </button>
+                                {canRestore && (
+                                    <button
+                                        type="button"
+                                        onClick={() => openUploadModal('archive')}
+                                        className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-[2px] border border-[#01a9ac] bg-transparent px-3.5 py-2.5 text-[13px] font-semibold text-[#01a9ac] transition-colors hover:bg-[#01a9ac] hover:text-white"
+                                    >
+                                        <Upload className="h-4 w-4" />
+                                        <span>Unggah Berkas</span>
+                                    </button>
                                 )}
-                                <span>
-                                    {createForm.processing ? 'Membuat Arsip Backup...' : 'Buat Backup Sekarang'}
-                                </span>
-                            </button>
+                            </div>
                         </form>
                     </AdmintyCard>
                 </div>
@@ -602,6 +718,269 @@ export default function BackupsIndex({
                     itemLabel="arsip backup"
                 />
             </AdmintyCard>
+
+            {/* Super Admin Upload & Restore Modal */}
+            <AppModal
+                open={uploadModalOpen}
+                onClose={() => {
+                    if (!uploadForm.processing) setUploadModalOpen(false);
+                }}
+                title="Unggah & Pulihkan Arsip Backup"
+                size="md"
+            >
+                <form onSubmit={handleSubmitUpload} noValidate className="space-y-4">
+                    {/* Mode Switcher */}
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <button
+                            type="button"
+                            disabled={uploadForm.processing}
+                            onClick={() => {
+                                setUploadMode('archive');
+                                uploadForm.clearErrors('confirmation_text');
+                            }}
+                            className={`flex cursor-pointer flex-col items-start rounded-[4px] border p-3 text-left transition-colors ${
+                                uploadMode === 'archive'
+                                    ? 'border-[#01a9ac] bg-[#01a9ac]/10 ring-1 ring-[#01a9ac]'
+                                    : 'border-[var(--border-default)] bg-[var(--surface-canvas)] hover:border-[#01a9ac]/50'
+                            }`}
+                        >
+                            <div className="flex items-center gap-1.5 text-[13px] font-bold text-[var(--text-heading)]">
+                                <Upload className="h-4 w-4 text-[#01a9ac]" />
+                                <span>Simpan ke Daftar Arsip</span>
+                            </div>
+                            <p className="mt-1 mb-0 text-[11.5px] leading-snug text-[var(--text-muted)]">
+                                Unggah &amp; validasi berkas tanpa mengubah data aktif. Dapat dipulihkan kapan saja.
+                            </p>
+                        </button>
+                        <button
+                            type="button"
+                            disabled={uploadForm.processing}
+                            onClick={() => {
+                                setUploadMode('restore');
+                                uploadForm.clearErrors();
+                            }}
+                            className={`flex cursor-pointer flex-col items-start rounded-[4px] border p-3 text-left transition-colors ${
+                                uploadMode === 'restore'
+                                    ? 'border-[#fe5d70] bg-[#fe5d70]/10 ring-1 ring-[#fe5d70]'
+                                    : 'border-[var(--border-default)] bg-[var(--surface-canvas)] hover:border-[#fe5d70]/50'
+                            }`}
+                        >
+                            <div className="flex items-center gap-1.5 text-[13px] font-bold text-[var(--text-heading)]">
+                                <RotateCcw className="h-4 w-4 text-[#fe5d70]" />
+                                <span>Unggah &amp; Pulihkan Langsung</span>
+                            </div>
+                            <p className="mt-1 mb-0 text-[11.5px] leading-snug text-[var(--text-muted)]">
+                                Buat cadangan darurat otomatis lalu pulihkan database dalam satu transaksi atomik.
+                            </p>
+                        </button>
+                    </div>
+
+                    {/* Dropzone / File Picker */}
+                    <div>
+                        <label htmlFor="upload_backup_file" className={labelClass}>
+                            Berkas Backup Database (.sql.gz atau .sql, maks. 50 MB)
+                        </label>
+                        <input
+                            ref={fileInputRef}
+                            id="upload_backup_file"
+                            type="file"
+                            accept=".sql,.gz,.sql.gz"
+                            onChange={handleFileInputChange}
+                            className="sr-only"
+                        />
+                        <div
+                            onDragOver={(e) => {
+                                e.preventDefault();
+                                setDragActive(true);
+                            }}
+                            onDragLeave={() => setDragActive(false)}
+                            onDrop={handleDrop}
+                            onClick={() => {
+                                if (!uploadForm.processing) fileInputRef.current?.click();
+                            }}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                                if ((e.key === 'Enter' || e.key === ' ') && !uploadForm.processing) {
+                                    e.preventDefault();
+                                    fileInputRef.current?.click();
+                                }
+                            }}
+                            className={`flex cursor-pointer flex-col items-center justify-center rounded-[4px] border-2 border-dashed px-4 py-5 text-center transition-colors ${
+                                dragActive
+                                    ? 'border-[#01a9ac] bg-[#01a9ac]/10'
+                                    : 'border-[var(--border-default)] bg-[var(--surface-canvas)] hover:border-[#01a9ac]/70'
+                            }`}
+                        >
+                            {uploadForm.data.file ? (
+                                <div className="flex w-full items-center justify-between gap-3 text-left">
+                                    <div className="flex min-w-0 items-center gap-2.5">
+                                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[4px] bg-[#01a9ac]/15 text-[#01a9ac]">
+                                            <FileArchive className="h-5 w-5" />
+                                        </span>
+                                        <div className="min-w-0">
+                                            <div className="truncate font-mono text-[12.5px] font-semibold text-[var(--text-heading)]">
+                                                {uploadForm.data.file.name}
+                                            </div>
+                                            <div className="text-[11.5px] text-[var(--text-muted)]">
+                                                {formatBytes(uploadForm.data.file.size)} · Klik untuk mengganti berkas
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        disabled={uploadForm.processing}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            selectUploadFile(null);
+                                            if (fileInputRef.current) fileInputRef.current.value = '';
+                                        }}
+                                        aria-label="Hapus berkas terpilih"
+                                        className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[2px] text-[var(--text-muted)] hover:bg-[#fe5d70]/15 hover:text-[#fe5d70]"
+                                    >
+                                        <X className="h-4 w-4" />
+                                    </button>
+                                </div>
+                            ) : (
+                                <>
+                                    <Upload className="mb-2 h-7 w-7 text-[#01a9ac]" />
+                                    <div className="text-[13px] font-semibold text-[var(--text-heading)]">
+                                        Klik untuk memilih berkas atau tarik ke area ini
+                                    </div>
+                                    <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                                        Mendukung arsip hasil unduhan SPMB (.sql.gz) maupun berkas SQL (.sql)
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                        {(localFileError || uploadForm.errors.file) && (
+                            <p className="mt-1.5 mb-0 text-[11.5px] font-medium text-[#fe5d70]">
+                                {localFileError ?? uploadForm.errors.file}
+                            </p>
+                        )}
+                    </div>
+
+                    {/* Optional Note */}
+                    <div>
+                        <label htmlFor="upload_backup_note" className={labelClass}>
+                            Catatan Arsip (Opsional)
+                        </label>
+                        <input
+                            id="upload_backup_note"
+                            type="text"
+                            maxLength={160}
+                            value={uploadForm.data.note}
+                            onChange={(e) => uploadForm.setData('note', e.target.value)}
+                            placeholder="Contoh: Arsip migrasi dari server sekolah lama"
+                            className={inputClass}
+                        />
+                        {uploadForm.errors.note && (
+                            <p className="mt-1 mb-0 text-[11.5px] text-[#fe5d70]">{uploadForm.errors.note}</p>
+                        )}
+                    </div>
+
+                    {/* Restore Confirmation Block */}
+                    {uploadMode === 'restore' && (
+                        <div className="space-y-3">
+                            <div className="rounded-lg border border-[#fe5d70]/40 bg-[#fe5d70]/10 p-3 text-[12px] leading-relaxed text-[var(--text-primary)]">
+                                <div className="flex items-start gap-2">
+                                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#fe5d70]" />
+                                    <span>
+                                        <strong className="text-[#fe5d70]">Peringatan:</strong> Seluruh data aktif akan
+                                        diganti dengan isi berkas unggahan. Sistem otomatis membuat{' '}
+                                        <strong>backup darurat pra-restore</strong> terlebih dahulu dan membatalkan
+                                        perubahan secara otomatis bila terjadi galat.
+                                    </span>
+                                </div>
+                            </div>
+                            <div>
+                                <label htmlFor="upload_restore_confirm" className={labelClass}>
+                                    Ketik <span className="font-mono text-[#fe5d70]">RESTORE DATABASE</span> untuk
+                                    melanjutkan
+                                </label>
+                                <input
+                                    id="upload_restore_confirm"
+                                    type="text"
+                                    autoComplete="off"
+                                    value={uploadForm.data.confirmation_text}
+                                    onChange={(e) => uploadForm.setData('confirmation_text', e.target.value)}
+                                    placeholder="RESTORE DATABASE"
+                                    className={`${inputClass} font-mono`}
+                                />
+                                {uploadForm.errors.confirmation_text && (
+                                    <p className="mt-1 mb-0 text-[11.5px] font-medium text-[#fe5d70]">
+                                        {uploadForm.errors.confirmation_text}
+                                    </p>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Upload Progress Bar */}
+                    {uploadForm.processing && (
+                        <div className="space-y-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] p-3">
+                            <div className="flex items-center justify-between text-[12px] font-semibold text-[var(--text-heading)]">
+                                <span>
+                                    {uploadMode === 'restore'
+                                        ? 'Mengunggah & memulihkan database...'
+                                        : 'Mengunggah & memvalidasi berkas...'}
+                                </span>
+                                {uploadForm.progress?.percentage !== undefined && (
+                                    <span className="font-mono text-[#01a9ac]">{uploadForm.progress.percentage}%</span>
+                                )}
+                            </div>
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--border-default)]">
+                                <div
+                                    className="h-full rounded-full bg-[#01a9ac] transition-all duration-200"
+                                    style={{ width: `${uploadForm.progress?.percentage ?? 100}%` }}
+                                />
+                            </div>
+                        </div>
+                    )}
+
+                    <div className="flex flex-col-reverse gap-2 border-t border-[var(--border-default)] pt-3 sm:flex-row sm:justify-end">
+                        <button
+                            type="button"
+                            disabled={uploadForm.processing}
+                            onClick={() => setUploadModalOpen(false)}
+                            className="inline-flex min-h-[40px] cursor-pointer items-center justify-center rounded-[2px] border border-[var(--border-default)] bg-[var(--surface-canvas)] px-4 text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-card-footer)]"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="submit"
+                            disabled={
+                                uploadForm.processing ||
+                                !uploadForm.data.file ||
+                                (uploadMode === 'restore' &&
+                                    uploadForm.data.confirmation_text.trim() !== 'RESTORE DATABASE')
+                            }
+                            className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-2 rounded-[2px] px-5 text-[13px] font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                                uploadMode === 'restore'
+                                    ? 'bg-[#fe5d70] hover:bg-[#e5485b]'
+                                    : 'bg-[#01a9ac] hover:bg-[#018e91]'
+                            }`}
+                        >
+                            {uploadForm.processing ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : uploadMode === 'restore' ? (
+                                <RotateCcw className="h-4 w-4" />
+                            ) : (
+                                <Upload className="h-4 w-4" />
+                            )}
+                            <span>
+                                {uploadForm.processing
+                                    ? uploadMode === 'restore'
+                                        ? 'Memulihkan...'
+                                        : 'Mengunggah...'
+                                    : uploadMode === 'restore'
+                                      ? 'Unggah & Pulihkan Sekarang'
+                                      : 'Unggah ke Daftar Arsip'}
+                            </span>
+                        </button>
+                    </div>
+                </form>
+            </AppModal>
 
             {/* Super Admin Restore Confirmation Modal */}
             <AppModal

@@ -282,7 +282,7 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
                     badgeClass: 'bg-[#fe5d70]',
                 },
                 {
-                    label: 'Backup Database',
+                    label: 'Backup & Restore',
                     href: '/admin/backups',
                     icon: <Database className="h-4 w-4" strokeWidth={1.75} />,
                     permission: 'backups.manage',

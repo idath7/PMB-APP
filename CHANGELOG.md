@@ -2,6 +2,14 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.32.0] - 2026-12-29
+
+### Ditambahkan
+- **Fitur Upload & Restore Backup Database (`.sql.gz` / `.sql`) Khusus Super Admin:**
+  - Menambahkan endpoint `POST /admin/backups/upload` (simpan berkas unggahan tervalidasi ke daftar arsip server) dan `POST /admin/backups/upload-restore` (unggah, buat cadangan darurat pra-restore otomatis, lalu pulihkan database secara atomik dalam satu transaksi) lengkap dengan `LimitUploads` (`55 MB`), `Timeout` (`180` detik), rate limiting, serta pencatatan `audit_logs`.
+  - Validasi keamanan mendalam pada berkas unggahan: cek ekstensi & *magic bytes* gzip/UTF-8, perlindungan anti *gzip bomb* (batas unggah `50 MB`, batas dekompresi SQL `100 MB`), verifikasi struktur SQL sebelum penulisan atomik (`.tmp` → `rename`), dan nama berkas sepenuhnya ditentukan server (`spmb-upload-*`).
+  - Menambahkan tombol dan modal **Unggah & Pulihkan Arsip Backup** (dropzone seret-lepas, pilihan mode *Simpan ke Daftar Arsip* atau *Unggah & Pulihkan Langsung*, konfirmasi wajib `RESTORE DATABASE`, progress bar unggahan, dan filter sumber `Unggahan Lokal`) serta memperjelas label sidebar menjadi **`Backup & Restore`**.
+
 ## [1.31.1] - 2026-12-29
 
 ### Diperbaiki

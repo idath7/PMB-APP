@@ -7,6 +7,7 @@ use app::actions::rbac;
 use app::models::{AuditLog, Major, Permission, Role, SchoolSetting, User};
 use app::seeders;
 use flate2::read::GzDecoder;
+use laravel::http::client::Attachment;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 
@@ -235,6 +236,133 @@ async fn admin_backup_schedule_download_restore_and_rbac_work_end_to_end(app: Ap
     assert!(
         db_backup::resolve_existing_backup_path(&auto_entry.filename)?.is_none(),
         "deleted backup file must no longer exist"
+    );
+
+    // 9. Upload & Restore from local computer (.sql.gz and plain .sql) — Super Admin only
+    let gz_payload = dl.bytes().to_vec();
+    let plain_sql_payload = sql_text.as_bytes().to_vec();
+
+    // Non-Super-Admin operator with backups.manage is strictly forbidden (403) from upload & upload-restore
+    let op_upload = app
+        .post("/admin/backups/upload")
+        .acting_as(&operator)
+        .attach("file", Attachment::from_data(gz_payload.clone(), "migrasi.sql.gz"))
+        .await;
+    assert_eq!(op_upload.status().as_u16(), 403);
+
+    let op_upload_restore = app
+        .post("/admin/backups/upload-restore")
+        .acting_as(&operator)
+        .form([("confirmation_text", "RESTORE DATABASE")])
+        .attach("file", Attachment::from_data(gz_payload.clone(), "migrasi.sql.gz"))
+        .await;
+    assert_eq!(op_upload_restore.status().as_u16(), 403);
+
+    // Reject invalid files (wrong extension, fake gzip, non-SQL HTML, truncated native backup)
+    let count_before_invalid = db_backup::list_backups().await?.len();
+
+    app.post("/admin/backups/upload")
+        .acting_as(&super_admin)
+        .attach(
+            "file",
+            Attachment::from_data(b"<html>not sql</html>".to_vec(), "evil.html"),
+        )
+        .await
+        .assert_invalid(&["file"]);
+
+    app.post("/admin/backups/upload")
+        .acting_as(&super_admin)
+        .attach(
+            "file",
+            Attachment::from_data(b"not-a-gzip-stream".to_vec(), "fake.sql.gz"),
+        )
+        .await
+        .assert_invalid(&["file"]);
+
+    app.post("/admin/backups/upload")
+        .acting_as(&super_admin)
+        .attach(
+            "file",
+            Attachment::from_data(
+                format!("{NATIVE_FORMAT_HEADER}\nBEGIN;\n-- truncated without commit").into_bytes(),
+                "broken.sql",
+            ),
+        )
+        .await
+        .assert_invalid(&["file"]);
+
+    assert_eq!(
+        db_backup::list_backups().await?.len(),
+        count_before_invalid,
+        "rejected uploads must never leave files behind in backups directory"
+    );
+
+    // Valid .sql.gz upload saves as spmb-upload-*.sql.gz with source='upload' and records audit
+    app.post("/admin/backups/upload")
+        .acting_as(&super_admin)
+        .form([("note", "Arsip dari server lama")])
+        .attach("file", Attachment::from_data(gz_payload, "backup-server-lama.sql.gz"))
+        .await
+        .assert_redirect_to("/admin/backups");
+
+    let uploaded_entry = db_backup::list_backups()
+        .await?
+        .into_iter()
+        .find(|b| b.filename.starts_with("spmb-upload-"))
+        .expect("uploaded archive must appear in backup list");
+    assert_eq!(uploaded_entry.source, "upload");
+    assert!(uploaded_entry.can_web_restore);
+    assert_eq!(uploaded_entry.note.as_deref(), Some("Arsip dari server lama"));
+    assert!(
+        AuditLog::query()
+            .filter(AuditLog::action.eq("database_backup.upload"))
+            .exists()
+            .await?
+    );
+
+    // Upload & Restore directly from plain .sql: wrong phrase fails without modifying live DB
+    let mut major_again = Major::query()
+        .filter(Major::id.eq(mutated_major.id))
+        .first_or_fail()
+        .await?;
+    update!(major_again {
+        name: "DIUBAH SEBELUM UPLOAD RESTORE".to_owned(),
+    })
+    .await?;
+
+    app.post("/admin/backups/upload-restore")
+        .acting_as(&super_admin)
+        .form([("confirmation_text", "SALAH KETIK")])
+        .attach(
+            "file",
+            Attachment::from_data(plain_sql_payload.clone(), "plain-backup.sql"),
+        )
+        .await
+        .assert_invalid(&["confirmation_text"]);
+
+    assert_eq!(
+        Major::find_or_fail(major_again.id).await?.name,
+        "DIUBAH SEBELUM UPLOAD RESTORE"
+    );
+
+    // Upload & Restore directly with exact phrase restores atomically & logs database_backup.upload_restore
+    app.post("/admin/backups/upload-restore")
+        .acting_as(&super_admin)
+        .form([
+            ("confirmation_text", "RESTORE DATABASE"),
+            ("note", "Pulihkan langsung dari berkas lokal"),
+        ])
+        .attach("file", Attachment::from_data(plain_sql_payload, "plain-backup.sql"))
+        .await
+        .assert_redirect_to("/admin/backups");
+
+    assert_eq!(Major::find_or_fail(major_again.id).await?.name, original_major_name);
+    assert!(
+        AuditLog::query()
+            .filter(AuditLog::action.eq("database_backup.upload_restore"))
+            .exists()
+            .await?,
+        "upload-restore must be recorded in audit_logs after atomic commit"
     );
 
     Ok(())

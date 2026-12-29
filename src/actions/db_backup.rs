@@ -16,6 +16,7 @@ use crate::config::version;
 use crate::models::{DatabaseBackupConfig, SchoolSetting};
 
 pub const NATIVE_FORMAT_HEADER: &str = "-- SPMB-BACKUP-FORMAT: native-sql-v1";
+pub const MAX_UPLOAD_COMPRESSED_BYTES: usize = 50 * 1024 * 1024;
 const MAX_WEB_RESTORE_DECOMPRESSED_BYTES: usize = 100 * 1024 * 1024;
 const EXCLUDED_NATIVE_TABLES: &[&str] = &["migrations", "sessions", "cache", "cache_locks", "jobs", "failed_jobs"];
 
@@ -25,6 +26,7 @@ pub enum BackupSource {
     Auto,
     PreRestore,
     Cli,
+    Upload,
 }
 
 impl BackupSource {
@@ -34,6 +36,7 @@ impl BackupSource {
             Self::Auto => "spmb-auto",
             Self::PreRestore => "spmb-prerestore",
             Self::Cli => "spmb-cli",
+            Self::Upload => "spmb-upload",
         }
     }
 
@@ -43,6 +46,7 @@ impl BackupSource {
             Self::Auto => "auto",
             Self::PreRestore => "prerestore",
             Self::Cli => "cli",
+            Self::Upload => "upload",
         }
     }
 }
@@ -808,6 +812,8 @@ fn infer_source_from_filename(filename: &str) -> &'static str {
         "manual"
     } else if lower.starts_with("spmb-cli-") {
         "cli"
+    } else if lower.starts_with("spmb-upload-") {
+        "upload"
     } else {
         "external"
     }
@@ -831,6 +837,8 @@ fn inspect_backup_file(path: &Path, filename: &str, psql_available: bool) -> lar
     let mut rows_count = None;
     let mut note = None;
 
+    let is_uploaded_archive = source == "upload";
+
     for line in &headers {
         if let Some(v) = line.strip_prefix("-- SPMB-BACKUP-FORMAT:") {
             let trimmed = v.trim();
@@ -841,7 +849,7 @@ fn inspect_backup_file(path: &Path, filename: &str, psql_available: bool) -> lar
             app_version = Some(v.trim().to_owned());
         } else if let Some(v) = line.strip_prefix("-- SPMB-SOURCE:") {
             let trimmed = v.trim();
-            if !trimmed.is_empty() {
+            if !trimmed.is_empty() && !is_uploaded_archive {
                 source = trimmed.to_owned();
             }
         } else if let Some(v) = line.strip_prefix("-- SPMB-TABLES:") {
@@ -972,6 +980,171 @@ fn extract_native_restore_body(sql: &str) -> Result<(String, usize), &'static st
         return Err("Berkas backup tidak memuat perintah pemulihan tabel yang valid.");
     }
     Ok((body, tables_count))
+}
+
+fn looks_like_pg_sql_dump(sql: &str) -> bool {
+    let trimmed_start = sql.trim_start();
+    if trimmed_start.is_empty() {
+        return false;
+    }
+    let head_lower = trimmed_start.chars().take(512).collect::<String>().to_ascii_lowercase();
+    if head_lower.starts_with("<!doctype")
+        || head_lower.starts_with("<html")
+        || head_lower.starts_with("<script")
+        || head_lower.starts_with("<?php")
+        || head_lower.starts_with("<?xml")
+    {
+        return false;
+    }
+    sql.contains("PostgreSQL database dump")
+        || sql.contains("SET statement_timeout")
+        || sql.contains("CREATE TABLE")
+        || sql.contains("INSERT INTO ")
+        || sql.contains("TRUNCATE TABLE ")
+        || sql.contains("COPY ")
+}
+
+fn rewrite_native_header_note(sql: &str, note: &str) -> String {
+    let mut out = String::with_capacity(sql.len() + note.len() + 32);
+    let mut replaced = false;
+    let mut inserted_after_header = false;
+
+    for line in sql.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("-- SPMB-NOTE:") {
+            if !replaced {
+                out.push_str("-- SPMB-NOTE: ");
+                out.push_str(note);
+                out.push('\n');
+                replaced = true;
+            }
+            continue;
+        }
+        if !replaced && !inserted_after_header && !trimmed.starts_with("-- SPMB-") {
+            out.push_str("-- SPMB-NOTE: ");
+            out.push_str(note);
+            out.push('\n');
+            inserted_after_header = true;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+
+    out
+}
+
+pub async fn import_uploaded_backup(
+    temp_path: &Path,
+    client_filename: Option<&str>,
+    note: Option<&str>,
+) -> laravel::Result<BackupFileEntry> {
+    let client_lower = client_filename.unwrap_or_default().trim().to_ascii_lowercase();
+    if !client_lower.is_empty() && !(client_lower.ends_with(".sql.gz") || client_lower.ends_with(".sql")) {
+        return Err(laravel::Error::msg(
+            "Format berkas tidak didukung. Unggah berkas backup berekstensi .sql.gz atau .sql.",
+        ));
+    }
+
+    let dir = ensure_backups_dir()?;
+    let filename = unique_backup_filename(BackupSource::Upload);
+    let final_path = dir.join(&filename);
+    let tmp_path = dir.join(format!(".{filename}.tmp"));
+    let src_path = temp_path.to_path_buf();
+    let expect_gzip_ext = client_lower.ends_with(".sql.gz");
+    let clean_note = sanitize_note(note);
+
+    let import_res = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let file = File::open(&src_path).map_err(|e| format!("Gagal membaca berkas unggahan: {e}"))?;
+        let mut raw_bytes = Vec::new();
+        let max_upload_plus_one = (MAX_UPLOAD_COMPRESSED_BYTES + 1) as u64;
+        BufReader::new(file)
+            .take(max_upload_plus_one)
+            .read_to_end(&mut raw_bytes)
+            .map_err(|e| format!("Gagal membaca isi berkas unggahan: {e}"))?;
+
+        if raw_bytes.is_empty() {
+            return Err("Berkas backup kosong.".to_owned());
+        }
+        if raw_bytes.len() > MAX_UPLOAD_COMPRESSED_BYTES {
+            return Err("Ukuran berkas unggahan melebihi batas maksimal 50 MB.".to_owned());
+        }
+
+        let is_gzip = raw_bytes.len() >= 2 && raw_bytes[0] == 0x1F && raw_bytes[1] == 0x8B;
+        if expect_gzip_ext && !is_gzip {
+            return Err("Berkas berekstensi .sql.gz tidak memiliki format kompresi gzip yang valid.".to_owned());
+        }
+
+        let sql_bytes = if is_gzip {
+            let mut decoded = Vec::new();
+            let max_sql_plus_one = (MAX_WEB_RESTORE_DECOMPRESSED_BYTES + 1) as u64;
+            let mut dec = GzDecoder::new(&raw_bytes[..]).take(max_sql_plus_one);
+            dec.read_to_end(&mut decoded)
+                .map_err(|_| "Berkas .sql.gz rusak atau bukan arsip gzip yang valid.".to_owned())?;
+            if decoded.len() > MAX_WEB_RESTORE_DECOMPRESSED_BYTES {
+                return Err("Ukuran isi SQL setelah dekompresi melebihi batas 100 MB.".to_owned());
+            }
+            decoded
+        } else {
+            if raw_bytes.contains(&0u8) {
+                return Err("Berkas bukan teks SQL yang valid (terdeteksi data biner).".to_owned());
+            }
+            raw_bytes.clone()
+        };
+
+        let sql =
+            String::from_utf8(sql_bytes).map_err(|_| "Berkas backup bukan teks SQL UTF-8 yang valid.".to_owned())?;
+
+        let is_native = sql.lines().take(10).any(|l| l.trim() == NATIVE_FORMAT_HEADER);
+        if is_native {
+            extract_native_restore_body(&sql)
+                .map_err(|msg| format!("Berkas backup standar aplikasi tidak valid: {msg}"))?;
+        } else if !looks_like_pg_sql_dump(&sql) {
+            return Err("Isi berkas bukan salinan SQL database PostgreSQL yang valid.".to_owned());
+        }
+
+        let out_file = File::create(&tmp_path).map_err(|e| format!("Gagal menyiapkan arsip tujuan: {e}"))?;
+        if is_gzip && !(is_native && clean_note.is_some()) {
+            let mut writer = BufWriter::new(out_file);
+            writer
+                .write_all(&raw_bytes)
+                .map_err(|e| format!("Gagal menulis arsip unggahan: {e}"))?;
+            writer
+                .flush()
+                .map_err(|e| format!("Gagal menyelesaikan penulisan arsip: {e}"))?;
+        } else {
+            let final_sql = if is_native {
+                if let Some(ref note_text) = clean_note {
+                    rewrite_native_header_note(&sql, note_text)
+                } else {
+                    sql
+                }
+            } else {
+                sql
+            };
+            let mut gz = GzEncoder::new(BufWriter::new(out_file), Compression::default());
+            gz.write_all(final_sql.as_bytes())
+                .map_err(|e| format!("Gagal mengompresi arsip SQL: {e}"))?;
+            let mut writer = gz
+                .finish()
+                .map_err(|e| format!("Gagal menyelesaikan kompresi arsip: {e}"))?;
+            writer
+                .flush()
+                .map_err(|e| format!("Gagal menyelesaikan penulisan arsip: {e}"))?;
+        }
+
+        fs::rename(&tmp_path, &final_path).map_err(|e| format!("Gagal menyimpan berkas arsip: {e}"))?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| laravel::Error::msg(format!("Worker impor backup terhenti: {e}")))?;
+
+    if let Err(msg) = import_res {
+        let _ = fs::remove_file(dir.join(format!(".{filename}.tmp")));
+        return Err(laravel::Error::msg(msg));
+    }
+
+    let tools = detect_pg_tools().await;
+    inspect_backup_file(&dir.join(&filename), &filename, tools.psql_available)
 }
 
 pub async fn restore_backup(raw_filename: &str) -> laravel::Result<RestoreOutcome> {

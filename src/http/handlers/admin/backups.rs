@@ -1,5 +1,5 @@
 use laravel::auth::Authenticated;
-use laravel::http::Response;
+use laravel::http::{Response, UploadedFile};
 use laravel::inertia::{self, Page, props};
 use laravel::model::update;
 use laravel::prelude::*;
@@ -33,6 +33,26 @@ pub struct UpdateBackupScheduleInput {
 #[laravel::input]
 #[validate(authenticated)]
 pub struct RestoreBackupInput {
+    #[validate(required, max_length(64))]
+    pub confirmation_text: String,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct UploadBackupInput {
+    #[validate(required, max_kilobytes(51200))]
+    pub file: UploadedFile,
+    #[validate(max_length(160))]
+    pub note: Option<String>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct UploadRestoreBackupInput {
+    #[validate(required, max_kilobytes(51200))]
+    pub file: UploadedFile,
+    #[validate(max_length(160))]
+    pub note: Option<String>,
     #[validate(required, max_length(64))]
     pub confirmation_text: String,
 }
@@ -228,6 +248,114 @@ pub async fn restore(
         "toast",
         format!(
             "Database berhasil dipulihkan dari {}. Backup darurat sebelum pemulihan tersimpan di {}.",
+            outcome.restored_file, outcome.pre_restore_backup_file
+        ),
+    )?;
+
+    Ok(redirect!(index))
+}
+
+pub async fn upload(
+    Authenticated(actor): Authenticated<User>,
+    input: ValidRequest<UploadBackupInput>,
+) -> laravel::Result<Redirect> {
+    laravel::abort_unless(actor.is_super_admin, 403)?;
+
+    let (form, request) = input.into_parts();
+    let client_name = form.file.client_name().to_owned();
+    let imported =
+        match db_backup::import_uploaded_backup(form.file.path(), Some(&client_name), form.note.as_deref()).await {
+            Ok(entry) => entry,
+            Err(err) => invalid!(file => err.to_string()),
+        };
+
+    let _ = rbac::record_audit(
+        Some(actor.id),
+        "database_backup.upload",
+        "DatabaseBackup",
+        Some(imported.filename.clone()),
+        &format!(
+            "Mengunggah arsip backup database {} ({}, {} byte)",
+            imported.filename, imported.format, imported.size_bytes
+        ),
+        None,
+        Some(json!({
+            "filename": imported.filename,
+            "client_name": client_name,
+            "format": imported.format,
+            "size_bytes": imported.size_bytes,
+            "can_web_restore": imported.can_web_restore,
+        })),
+        Some(request.ip().to_string()),
+    )
+    .await;
+
+    inertia::flash(
+        "toast",
+        format!(
+            "Arsip backup berhasil diunggah: {}. Anda dapat memeriksa detailnya atau memulihkannya dari daftar arsip.",
+            imported.filename
+        ),
+    )?;
+
+    Ok(redirect!(index))
+}
+
+pub async fn upload_and_restore(
+    Authenticated(actor): Authenticated<User>,
+    input: ValidRequest<UploadRestoreBackupInput>,
+) -> laravel::Result<Redirect> {
+    laravel::abort_unless(actor.is_super_admin, 403)?;
+
+    let (form, request) = input.into_parts();
+    if form.confirmation_text.trim() != "RESTORE DATABASE" {
+        invalid!(confirmation_text => "Ketik tepat \"RESTORE DATABASE\" untuk mengonfirmasi pemulihan database.");
+    }
+
+    let client_name = form.file.client_name().to_owned();
+    let imported =
+        match db_backup::import_uploaded_backup(form.file.path(), Some(&client_name), form.note.as_deref()).await {
+            Ok(entry) => entry,
+            Err(err) => invalid!(file => err.to_string()),
+        };
+
+    if !imported.can_web_restore {
+        let _ = db_backup::delete_backup(&imported.filename);
+        invalid!(file => "Berkas ini berformat pg_dump penuh dan biner psql tidak tersedia di server. Gunakan mode Simpan ke Daftar Arsip lalu jalankan perintah restore melalui terminal server.");
+    }
+
+    let outcome = match db_backup::restore_backup(&imported.filename).await {
+        Ok(res) => res,
+        Err(err) => {
+            invalid!(confirmation_text => format!("Pemulihan database dibatalkan: {err}"));
+        }
+    };
+
+    let _ = rbac::record_audit(
+        Some(actor.id),
+        "database_backup.upload_restore",
+        "DatabaseBackup",
+        Some(outcome.restored_file.clone()),
+        &format!(
+            "Mengunggah & memulihkan database dari {} (sumber: {}, backup darurat: {})",
+            outcome.restored_file, client_name, outcome.pre_restore_backup_file
+        ),
+        None,
+        Some(json!({
+            "restored_file": outcome.restored_file,
+            "client_name": client_name,
+            "pre_restore_backup_file": outcome.pre_restore_backup_file,
+            "engine_used": outcome.engine_used,
+            "tables_restored": outcome.tables_restored,
+        })),
+        Some(request.ip().to_string()),
+    )
+    .await;
+
+    inertia::flash(
+        "toast",
+        format!(
+            "Database berhasil dipulihkan dari berkas unggahan ({}). Backup darurat tersimpan di {}.",
             outcome.restored_file, outcome.pre_restore_backup_file
         ),
     )?;

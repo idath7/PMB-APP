@@ -1,6 +1,6 @@
 use laravel::auth::Authenticate;
 use laravel::head::Head;
-use laravel::http::middleware::Throttle;
+use laravel::http::middleware::{LimitUploads, Throttle, Timeout};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
@@ -518,11 +518,23 @@ pub fn routes(route: &mut Router) {
                 route
                     .post("/backups", admin::backups::store)
                     .middleware(Throttle::per_minute(10));
+                route.post("/backups/upload", admin::backups::upload).middleware((
+                    LimitUploads::megabytes(55),
+                    Timeout::after(120.seconds()),
+                    Throttle::per_minute(10),
+                ));
+                route
+                    .post("/backups/upload-restore", admin::backups::upload_and_restore)
+                    .middleware((
+                        LimitUploads::megabytes(55),
+                        Timeout::after(180.seconds()),
+                        Throttle::per_minute(5),
+                    ));
                 route.put("/backups/schedule", admin::backups::update_schedule);
                 route.get("/backups/{filename}/download", admin::backups::download);
                 route
                     .post("/backups/{filename}/restore", admin::backups::restore)
-                    .middleware(Throttle::per_minute(5));
+                    .middleware((Timeout::after(180.seconds()), Throttle::per_minute(5)));
                 route.delete("/backups/{filename}", admin::backups::destroy);
             });
         });
