@@ -141,6 +141,18 @@ body {
     color: var(--text-primary);
 }
 
+/* Izinkan ubah ukuran manual seluruh textarea (vertikal & horizontal dalam batas kontainer agar aman di mobile) */
+@layer base {
+    textarea {
+        display: block;
+        resize: both;
+        overflow: auto;
+        max-width: 100%;
+        min-width: min(100%, 10rem);
+        min-height: 2.75rem;
+    }
+}
+
 /* Smooth Page Entrance & Interactive UI Animations (100% Local CSS) */
 @keyframes spmb-page-enter {
     from {

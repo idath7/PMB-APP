@@ -2,6 +2,13 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.33.1] - 2026-12-29
+
+### Diperbaiki
+- **Resize Manual `<textarea>` Menyeluruh di Seluruh Halaman Aplikasi:**
+  - Menghapus pengunci tinggi `flex-1` (`flex-basis: 0%`) pada kartu **Template Pesan WhatsApp Otomatis** di **Pengaturan → WhatsApp (OpenWA)** serta menambahkan `items-start` pada grid kartu dan tinggi awal nyaman (`rows={4}`, `min-h-[96px]`) agar setiap kotak template bisa ditarik/diperbesar secara bebas tanpa tertahan atau menarik kartu sebelahnya.
+  - Mengaktifkan pengubahan ukuran manual dua arah (`resize: both` dengan batas aman `max-width: 100%` dan `overflow: auto`) secara menyeluruh untuk seluruh kolom teks panjang (`<textarea>`) di panel administrasi maupun portal pendaftar agar tetap aman tanpa luapan horizontal di layar HP (`360px–430px`).
+
 ## [1.33.0] - 2026-12-29
 
 ### Ditambahkan

@@ -1357,7 +1357,7 @@ export default function SettingsEdit({
                                         <code>{'{{submitted_at}}'}</code>
                                     </p>
                                 </div>
-                                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                                <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
                                     {notificationTemplates.map((tpl) => {
                                         const draft = templateDrafts[tpl.id] ?? {
                                             body_template: tpl.body_template,
@@ -1366,7 +1366,7 @@ export default function SettingsEdit({
                                         return (
                                             <div
                                                 key={tpl.id}
-                                                className="flex flex-col space-y-2 rounded-[4px] border border-[var(--border-default)] p-3"
+                                                className="space-y-2 rounded-[4px] border border-[var(--border-default)] p-3"
                                             >
                                                 <div className="flex items-start justify-between gap-2">
                                                     <div className="min-w-0">
@@ -1408,7 +1408,7 @@ export default function SettingsEdit({
                                                     </div>
                                                 </div>
                                                 <textarea
-                                                    rows={3}
+                                                    rows={4}
                                                     value={draft.body_template}
                                                     onChange={(e) =>
                                                         setTemplateDrafts((prev) => ({
@@ -1416,7 +1416,7 @@ export default function SettingsEdit({
                                                             [tpl.id]: { ...draft, body_template: e.target.value },
                                                         }))
                                                     }
-                                                    className="flex-1 rounded-[2px] border border-[var(--border-input)] bg-[var(--surface-input)] p-2 text-[11.5px] leading-snug outline-none focus:border-[#01a9ac]"
+                                                    className="min-h-[96px] w-full rounded-[2px] border border-[var(--border-input)] bg-[var(--surface-input)] p-2 text-[11.5px] leading-snug outline-none focus:border-[#01a9ac]"
                                                 />
                                                 <div className="flex justify-end">
                                                     <button
