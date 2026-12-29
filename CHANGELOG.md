@@ -2,6 +2,12 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.31.1] - 2026-12-29
+
+### Diperbaiki
+- **Pemulihan Footer Stack Teknologi (`AdminEngineFooter`):**
+  - Mengembalikan lencana stack teknologi (`Laravel Rust · React · TypeScript · PostgreSQL`) pada footer panel administrasi dan halaman autentikasi seperti semula.
+
 ## [1.31.0] - 2026-12-29
 
 ### Ditambahkan
