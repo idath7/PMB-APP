@@ -187,6 +187,45 @@ async fn admin_portal_manager_manages_slides_banners_images_and_blocks_admin_cta
     served_banner.assert_ok();
     assert_eq!(served_banner.header("content-type"), Some("image/png"));
 
+    // 4b. Extended Banner template accent themes (royal/ocean/gold) persist cleanly & unknown falls back to teal
+    for accent in ["royal", "ocean", "gold"] {
+        let title = format!("Banner Template {accent}");
+        app.post("/admin/portal-manager/banners")
+            .acting_as(&admin)
+            .json(json!({
+                "badge": "Template Banner",
+                "title": title,
+                "description": "Informasi siap pakai yang bebas disesuaikan.",
+                "cta_label": "Pelajari Alur",
+                "cta_url": "#alur",
+                "accent_theme": accent,
+                "is_active": true
+            }))
+            .await
+            .assert_redirect_to("/admin/portal-manager");
+
+        let saved = PortalBanner::query()
+            .filter(PortalBanner::title.eq(format!("Banner Template {accent}")))
+            .first_or_fail()
+            .await?;
+        assert_eq!(saved.accent_theme, accent);
+    }
+
+    app.post("/admin/portal-manager/banners")
+        .acting_as(&admin)
+        .json(json!({
+            "title": "Banner Aksen Fallback",
+            "accent_theme": "unknown-accent",
+            "is_active": true
+        }))
+        .await
+        .assert_redirect_to("/admin/portal-manager");
+    let fallback_banner = PortalBanner::query()
+        .filter(PortalBanner::title.eq("Banner Aksen Fallback"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(fallback_banner.accent_theme, "teal");
+
     // 5. Update slider global settings (autoplay + interval clamp + banners title)
     app.put("/admin/portal-manager")
         .acting_as(&admin)
@@ -248,6 +287,14 @@ async fn admin_portal_manager_manages_slides_banners_images_and_blocks_admin_cta
         .acting_as(&verif_user)
         .json(json!({
             "title": "Tidak Berizin"
+        }))
+        .await
+        .assert_forbidden();
+
+    app.post("/admin/portal-manager/banners")
+        .acting_as(&verif_user)
+        .json(json!({
+            "title": "Banner Tidak Berizin"
         }))
         .await
         .assert_forbidden();

@@ -34,7 +34,9 @@ import type { ChangeEvent, FormEvent } from 'react';
 import { AdmintyCard } from '../../../components/adminty/AdmintyCard';
 import { HeroSlideTemplateModal } from '../../../components/adminty/HeroSlideTemplateModal';
 import { PageHeader } from '../../../components/adminty/PageHeader';
+import { PortalBannerTemplateModal } from '../../../components/adminty/PortalBannerTemplateModal';
 import { PortalSpotlightCmsTab } from '../../../components/adminty/PortalSpotlightCmsTab';
+import { BannerVisualHeader } from '../../../components/portal/BannerVisualHeader';
 import { HeroSlideVisualBackground } from '../../../components/portal/HeroSlideVisualBackground';
 import { AppModal } from '../../../components/ui/AppModal';
 import { WhatsAppIcon } from '../../../components/ui/BrandIcons';
@@ -50,6 +52,12 @@ import {
     resolveHeroSlideTheme,
 } from '../../../lib/heroSlideTemplates';
 import type { HeroSlideTemplateItem } from '../../../lib/heroSlideTemplates';
+import {
+    BANNER_ACCENT_LIST,
+    BANNER_ACCENT_THEME_OPTIONS,
+    resolveBannerAccentTheme,
+} from '../../../lib/portalBannerTemplates';
+import type { PortalBannerTemplateItem } from '../../../lib/portalBannerTemplates';
 import { PortalCustomFontStyle } from '../../../components/portal/PortalCustomFontStyle';
 import { PortalMapCmsTab } from '../../../components/portal/PortalMapCmsTab';
 import { PortalSeoCmsTab } from '../../../components/portal/PortalSeoCmsTab';
@@ -123,14 +131,6 @@ const SAFE_CTA_URL_OPTIONS = [
     { value: '#jalur', label: 'Bagian Panduan Jalur & Syarat (#jalur)' },
     { value: '#faq', label: 'Bagian Pertanyaan Umum / FAQ (#faq)' },
     { value: '#lokasi', label: 'Bagian Lokasi Sekolah & Peta (#lokasi)' },
-];
-
-const BANNER_ACCENT_OPTIONS = [
-    { value: 'teal', label: 'Teal (#01a9ac)' },
-    { value: 'emerald', label: 'Hijau Emerald (#0ac282)' },
-    { value: 'orange', label: 'Oranye Hangat (#fe9365)' },
-    { value: 'coral', label: 'Coral Merah Muda (#fe5d70)' },
-    { value: 'navy', label: 'Biru Navy (#404E67)' },
 ];
 
 const HIGHLIGHT_ICON_OPTIONS = [
@@ -219,14 +219,6 @@ function isAnnouncementFaqItem(faq: PortalFaqItem): boolean {
     );
 }
 
-const BANNER_PREVIEW_GRADIENT: Record<string, string> = {
-    teal: 'from-[#01a9ac] to-[#233952]',
-    emerald: 'from-[#0ac282] to-[#134443]',
-    orange: 'from-[#fe9365] to-[#404E67]',
-    coral: 'from-[#fe5d70] to-[#3a3652]',
-    navy: 'from-[#404E67] to-[#01a9ac]',
-};
-
 export default function PortalManagerIndex({
     portalContent,
     timelineItems,
@@ -275,6 +267,10 @@ export default function PortalManagerIndex({
 
     const [bannerModalOpen, setBannerModalOpen] = useState(false);
     const [editingBanner, setEditingBanner] = useState<PortalBannerItem | null>(null);
+    const [bannerTemplateModalMode, setBannerTemplateModalMode] = useState<'closed' | 'gallery' | 'fill_form'>(
+        'closed',
+    );
+    const [insertingBannerTemplateId, setInsertingBannerTemplateId] = useState<string | null>(null);
 
     const form = useForm<{
         hero_badge: string;
@@ -781,6 +777,71 @@ export default function PortalManagerIndex({
         });
         if (!ok) return;
         router.delete(`/admin/portal-manager/slides/${slide.id}`, { preserveScroll: true });
+    }
+
+    const bannerTemplateContext = {
+        schoolName: school.school_name,
+        schoolLevel: school.school_level,
+        activeWaveName: activeWaveForTemplate?.name ?? null,
+        activeWaveRange: heroTemplateContext.activeWaveRange,
+        paymentModuleEnabled: school.payment_module_enabled,
+        announcementEnabled: form.data.announcement_feature_enabled,
+        majorSelectionEnabled: school.admission_config?.major_selection_enabled ?? true,
+    };
+
+    function handleCustomizeBannerFromTemplate(template: PortalBannerTemplateItem) {
+        const isFillingCurrentForm = bannerTemplateModalMode === 'fill_form';
+        setBannerTemplateModalMode('closed');
+        bannerForm.clearErrors();
+
+        if (isFillingCurrentForm) {
+            bannerForm.setData({
+                ...bannerForm.data,
+                badge: template.badge,
+                title: template.title,
+                description: template.description,
+                cta_label: template.cta_label,
+                cta_url: template.cta_url,
+                accent_theme: template.accent_theme,
+            });
+            return;
+        }
+
+        setEditingBanner(null);
+        bannerForm.setData({
+            badge: template.badge,
+            title: template.title,
+            description: template.description,
+            cta_label: template.cta_label,
+            cta_url: template.cta_url,
+            accent_theme: template.accent_theme,
+            is_active: true,
+            sort_order: (banners.length + 1) * 10,
+        });
+        setBannerModalOpen(true);
+    }
+
+    function handleQuickInsertBannerTemplate(template: PortalBannerTemplateItem) {
+        if (banners.length >= 10) return;
+        setInsertingBannerTemplateId(template.id);
+        router.post(
+            '/admin/portal-manager/banners',
+            {
+                badge: template.badge,
+                title: template.title,
+                description: template.description,
+                cta_label: template.cta_label,
+                cta_url: template.cta_url,
+                accent_theme: template.accent_theme,
+                is_active: true,
+                sort_order: (banners.length + 1) * 10,
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => setBannerTemplateModalMode('closed'),
+                onFinish: () => setInsertingBannerTemplateId(null),
+            },
+        );
     }
 
     // --- Banner Handlers ---
@@ -1605,131 +1666,193 @@ export default function PortalManagerIndex({
                                         Daftar Banner Informasi & Promosi ({banners.length} / 10)
                                     </h3>
                                     <p className="mt-0.5 mb-0 text-[12.5px] text-[var(--text-muted)]">
-                                        Tampilkan poster pendaftaran, beasiswa, jadwal penting, atau info layanan
-                                        sekolah dalam tata letak kartu banner modern.
+                                        Pilih template siap pakai yang dapat disesuaikan, unggah poster/foto
+                                        (PNG/JPG/WEBP, maks 4 MB), atau gunakan 8 tema aksen visual bawaan.
                                     </p>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={openCreateBannerModal}
-                                    className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-[2px] bg-[#0ac282] px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90"
-                                >
-                                    <Plus className="h-4 w-4" />
-                                    <span>Tambah Banner Baru</span>
-                                </button>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setBannerTemplateModalMode('gallery')}
+                                        className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-[2px] border border-[#01a9ac] bg-[var(--surface-card)] px-3.5 py-2 text-[13px] font-semibold text-[#01a9ac] transition-colors hover:bg-[#01a9ac] hover:text-white"
+                                    >
+                                        <LayoutTemplate className="h-4 w-4" />
+                                        <span>Template Siap Pakai</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={openCreateBannerModal}
+                                        className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-[2px] bg-[#0ac282] px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90"
+                                    >
+                                        <Plus className="h-4 w-4" />
+                                        <span>Tambah Banner Baru</span>
+                                    </button>
+                                </div>
                             </div>
 
-                            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                                {banners.map((banner) => {
-                                    const grad =
-                                        BANNER_PREVIEW_GRADIENT[banner.accent_theme] ?? BANNER_PREVIEW_GRADIENT.teal;
-                                    const isUploading = uploadingKey === `banner-${banner.id}`;
-                                    return (
-                                        <div
-                                            key={banner.id}
-                                            className="flex flex-col overflow-hidden rounded-[5px] border border-[var(--border-default)] bg-[var(--surface-card)]"
+                            {banners.length === 0 ? (
+                                <div className="rounded-[5px] border border-dashed border-[var(--border-default)] bg-[var(--surface-canvas)] px-5 py-8 text-center">
+                                    <p className="m-0 text-[13.5px] font-semibold text-[var(--text-heading)]">
+                                        Belum ada banner informasi yang ditampilkan.
+                                    </p>
+                                    <p className="mt-1 mb-4 text-[12.5px] text-[var(--text-muted)]">
+                                        Mulai cepat dengan memilih salah satu dari 8 template siap pakai atau buat
+                                        banner baru dari awal.
+                                    </p>
+                                    <div className="flex flex-wrap items-center justify-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => setBannerTemplateModalMode('gallery')}
+                                            className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-[2px] bg-[#01a9ac] px-4 py-1.5 text-[12.5px] font-semibold text-white hover:bg-[#018e91]"
                                         >
-                                            <div className="relative aspect-[16/8] w-full overflow-hidden border-b border-[var(--border-default)]">
-                                                {banner.image_url ? (
-                                                    <img
-                                                        src={banner.image_url}
+                                            <LayoutTemplate className="h-3.5 w-3.5" />
+                                            <span>Pilih Template Siap Pakai</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={openCreateBannerModal}
+                                            className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--surface-card)] px-4 py-1.5 text-[12.5px] font-semibold text-[var(--text-heading)] hover:border-[#01a9ac] hover:text-[#01a9ac]"
+                                        >
+                                            <Plus className="h-3.5 w-3.5" />
+                                            <span>Tambah Banner Baru</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                                    {banners.map((banner) => {
+                                        const accent = resolveBannerAccentTheme(banner.accent_theme);
+                                        const isUploading = uploadingKey === `banner-${banner.id}`;
+                                        return (
+                                            <div
+                                                key={banner.id}
+                                                className="flex flex-col overflow-hidden rounded-[5px] border border-[var(--border-default)] bg-[var(--surface-card)]"
+                                            >
+                                                <div className="relative aspect-[16/8] w-full overflow-hidden border-b border-[var(--border-default)]">
+                                                    <BannerVisualHeader
+                                                        accentTheme={banner.accent_theme}
+                                                        imageUrl={banner.image_url}
                                                         alt={banner.title}
-                                                        className="h-full w-full object-cover"
+                                                        badge={banner.badge}
+                                                        showBadgePill={false}
                                                     />
-                                                ) : (
-                                                    <div
-                                                        className={`flex h-full w-full items-end bg-gradient-to-br p-4 text-white ${grad}`}
+                                                    <span
+                                                        className={`absolute top-2.5 left-2.5 z-20 rounded-[4px] px-2 py-0.5 text-[10.5px] font-bold text-white ${
+                                                            banner.is_active ? 'bg-[#0ac282]' : 'bg-[#64748b]'
+                                                        }`}
                                                     >
-                                                        <span className="text-[12px] font-bold opacity-90">
-                                                            {banner.badge || 'Banner Visual Warna'}
+                                                        {banner.is_active ? 'Aktif' : 'Nonaktif'}
+                                                    </span>
+                                                    <span className="absolute top-2.5 right-2.5 z-20 rounded-[4px] bg-black/55 px-2 py-0.5 font-mono text-[10.5px] font-bold text-white">
+                                                        #{banner.sort_order}
+                                                    </span>
+                                                </div>
+
+                                                <div className="flex flex-1 flex-col p-4">
+                                                    <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                                                        {banner.badge && (
+                                                            <span
+                                                                className={`inline-block rounded-[4px] px-2 py-0.5 text-[10.5px] font-bold ${accent.badgeBg}`}
+                                                            >
+                                                                {banner.badge}
+                                                            </span>
+                                                        )}
+                                                        <span className="rounded-[4px] bg-[var(--surface-canvas)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--text-muted)]">
+                                                            Tema: {accent.shortLabel}
                                                         </span>
                                                     </div>
-                                                )}
-                                                <span
-                                                    className={`absolute top-2.5 left-2.5 rounded-[4px] px-2 py-0.5 text-[10.5px] font-bold text-white ${
-                                                        banner.is_active ? 'bg-[#0ac282]' : 'bg-[#64748b]'
-                                                    }`}
-                                                >
-                                                    {banner.is_active ? 'Aktif' : 'Nonaktif'}
-                                                </span>
-                                                <span className="absolute top-2.5 right-2.5 rounded-[4px] bg-black/55 px-2 py-0.5 font-mono text-[10.5px] font-bold text-white">
-                                                    #{banner.sort_order}
-                                                </span>
-                                            </div>
-
-                                            <div className="flex flex-1 flex-col p-4">
-                                                <h4 className="mt-0 mb-1 text-[14.5px] font-bold text-[var(--text-heading)]">
-                                                    {banner.title}
-                                                </h4>
-                                                {banner.description && (
-                                                    <p className="mt-0 mb-3 line-clamp-2 flex-1 text-[12.5px] text-[var(--text-muted)]">
-                                                        {banner.description}
-                                                    </p>
-                                                )}
-
-                                                <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-default)] pt-3">
-                                                    <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-[2px] bg-[#01a9ac] px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-[#018e91]">
-                                                        <Upload className="h-3.5 w-3.5" />
-                                                        <span>
-                                                            {isUploading
-                                                                ? 'Mengunggah...'
-                                                                : banner.image_url
-                                                                  ? 'Ganti Gambar'
-                                                                  : 'Unggah Gambar'}
-                                                        </span>
-                                                        <input
-                                                            type="file"
-                                                            accept="image/png,image/jpeg,image/webp"
-                                                            className="hidden"
-                                                            disabled={isUploading}
-                                                            onChange={(e) => handleUploadBannerImage(banner.id, e)}
-                                                        />
-                                                    </label>
-
-                                                    {banner.image_url && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => void handleDeleteBannerImage(banner)}
-                                                            className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-[2px] border border-[#fe9365] px-2.5 py-1.5 text-[12px] font-semibold text-[#e66f3d] hover:bg-[#fe9365] hover:text-white"
-                                                        >
-                                                            <span>Hapus Foto</span>
-                                                        </button>
+                                                    <h4 className="mt-0 mb-1 text-[14.5px] font-bold text-[var(--text-heading)]">
+                                                        {banner.title}
+                                                    </h4>
+                                                    {banner.description && (
+                                                        <p className="mt-0 mb-2.5 line-clamp-2 flex-1 text-[12.5px] text-[var(--text-muted)]">
+                                                            {banner.description}
+                                                        </p>
+                                                    )}
+                                                    {banner.cta_label && banner.cta_url && (
+                                                        <div className="mb-3">
+                                                            <span className="inline-block rounded bg-[#01a9ac]/12 px-2 py-0.5 text-[11px] font-semibold text-[#01a9ac]">
+                                                                Tombol: {banner.cta_label} ({banner.cta_url})
+                                                            </span>
+                                                        </div>
                                                     )}
 
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openEditBannerModal(banner)}
-                                                        className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-[2px] border border-[var(--border-default)] px-2.5 py-1.5 text-[12px] font-semibold text-[var(--text-heading)] hover:border-[#01a9ac] hover:text-[#01a9ac]"
-                                                    >
-                                                        <Pencil className="h-3.5 w-3.5" />
-                                                        <span>Ubah</span>
-                                                    </button>
+                                                    <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-[var(--border-default)] pt-3">
+                                                        <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-[2px] bg-[#01a9ac] px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-[#018e91]">
+                                                            <Upload className="h-3.5 w-3.5" />
+                                                            <span>
+                                                                {isUploading
+                                                                    ? 'Mengunggah...'
+                                                                    : banner.image_url
+                                                                      ? 'Ganti Gambar'
+                                                                      : 'Unggah Gambar'}
+                                                            </span>
+                                                            <input
+                                                                type="file"
+                                                                accept="image/png,image/jpeg,image/webp"
+                                                                className="hidden"
+                                                                disabled={isUploading}
+                                                                onChange={(e) => handleUploadBannerImage(banner.id, e)}
+                                                            />
+                                                        </label>
 
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleToggleBannerActive(banner)}
-                                                        className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-[2px] border border-[var(--border-default)] px-2.5 py-1.5 text-[12px] font-semibold text-[var(--text-muted)]"
-                                                    >
-                                                        {banner.is_active ? (
-                                                            <EyeOff className="h-3.5 w-3.5" />
-                                                        ) : (
-                                                            <Eye className="h-3.5 w-3.5" />
+                                                        {banner.image_url && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => void handleDeleteBannerImage(banner)}
+                                                                className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-[2px] border border-[#fe9365] px-2.5 py-1.5 text-[12px] font-semibold text-[#e66f3d] hover:bg-[#fe9365] hover:text-white"
+                                                            >
+                                                                <span>Hapus Foto</span>
+                                                            </button>
                                                         )}
-                                                    </button>
 
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => void handleDeleteBanner(banner)}
-                                                        className="ml-auto inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-[2px] border border-[#fe5d70] px-2.5 py-1.5 text-[12px] font-semibold text-[#fe5d70] hover:bg-[#fe5d70] hover:text-white"
-                                                    >
-                                                        <Trash2 className="h-3.5 w-3.5" />
-                                                    </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openEditBannerModal(banner)}
+                                                            className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-[2px] border border-[var(--border-default)] px-2.5 py-1.5 text-[12px] font-semibold text-[var(--text-heading)] hover:border-[#01a9ac] hover:text-[#01a9ac]"
+                                                        >
+                                                            <Pencil className="h-3.5 w-3.5" />
+                                                            <span>Ubah</span>
+                                                        </button>
+
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleToggleBannerActive(banner)}
+                                                            title={
+                                                                banner.is_active
+                                                                    ? 'Nonaktifkan banner'
+                                                                    : 'Aktifkan banner'
+                                                            }
+                                                            aria-label={
+                                                                banner.is_active
+                                                                    ? 'Nonaktifkan banner'
+                                                                    : 'Aktifkan banner'
+                                                            }
+                                                            className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-[2px] border border-[var(--border-default)] px-2.5 py-1.5 text-[12px] font-semibold text-[var(--text-muted)] hover:border-[#404E67] hover:text-[var(--text-heading)]"
+                                                        >
+                                                            {banner.is_active ? (
+                                                                <EyeOff className="h-3.5 w-3.5" />
+                                                            ) : (
+                                                                <Eye className="h-3.5 w-3.5" />
+                                                            )}
+                                                        </button>
+
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => void handleDeleteBanner(banner)}
+                                                            title="Hapus banner"
+                                                            aria-label="Hapus banner"
+                                                            className="ml-auto inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-[2px] border border-[#fe5d70] px-2.5 py-1.5 text-[12px] font-semibold text-[#fe5d70] hover:bg-[#fe5d70] hover:text-white"
+                                                        >
+                                                            <Trash2 className="h-3.5 w-3.5" />
+                                                        </button>
+                                                    </div>
                                                 </div>
                                             </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </div>
                     )}
 
@@ -3354,10 +3477,89 @@ export default function PortalManagerIndex({
                 open={bannerModalOpen}
                 onClose={() => setBannerModalOpen(false)}
                 title={editingBanner ? 'Ubah Banner Informasi' : 'Tambah Banner Informasi Baru'}
-                subtitle="Atur isi informasi, warna aksen, urutan, serta tombol aksi kartu banner."
+                subtitle="Sesuaikan isi informasi, warna aksen, urutan, serta tombol aksi dengan pratinjau langsung."
                 size="lg"
             >
                 <form onSubmit={handleSubmitBanner} noValidate className="space-y-4">
+                    {/* Live Banner Card Preview */}
+                    <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11.5px] font-bold tracking-wide text-[var(--text-muted)] uppercase">
+                                Pratinjau Langsung Banner
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => setBannerTemplateModalMode('fill_form')}
+                                className="inline-flex min-h-[28px] cursor-pointer items-center gap-1 rounded-[2px] border border-[#01a9ac]/50 px-2.5 py-1 text-[11.5px] font-semibold text-[#01a9ac] transition-colors hover:bg-[#01a9ac] hover:text-white"
+                            >
+                                <Wand2 className="h-3 w-3" />
+                                <span>Isi dari Template</span>
+                            </button>
+                        </div>
+
+                        {(() => {
+                            const previewAccent = resolveBannerAccentTheme(bannerForm.data.accent_theme);
+                            return (
+                                <div className="grid grid-cols-1 overflow-hidden rounded-[6px] border border-[var(--border-default)] bg-[var(--surface-card)] sm:grid-cols-12">
+                                    <div className="relative min-h-[120px] overflow-hidden sm:col-span-5">
+                                        <BannerVisualHeader
+                                            accentTheme={bannerForm.data.accent_theme}
+                                            imageUrl={editingBanner?.image_url ?? null}
+                                            alt={bannerForm.data.title || 'Pratinjau Banner'}
+                                            badge={bannerForm.data.badge || null}
+                                            variant="card"
+                                        />
+                                    </div>
+                                    <div className="flex flex-col justify-center p-4 sm:col-span-7">
+                                        <h4 className="m-0 line-clamp-2 text-[15px] leading-snug font-bold text-[var(--text-heading)]">
+                                            {bannerForm.data.title.trim() || 'Judul Banner Informasi'}
+                                        </h4>
+                                        <p className="mt-1 mb-0 line-clamp-2 text-[12px] leading-relaxed text-[var(--text-muted)]">
+                                            {bannerForm.data.description.trim() ||
+                                                'Ringkasan singkat informasi penting untuk calon murid dan orang tua.'}
+                                        </p>
+                                        {bannerForm.data.cta_label && bannerForm.data.cta_url && (
+                                            <span
+                                                className={`mt-2.5 inline-flex items-center gap-1 text-[12px] font-bold ${previewAccent.ctaClass}`}
+                                            >
+                                                <span>{bannerForm.data.cta_label}</span>
+                                                <ArrowRight className="h-3.5 w-3.5" />
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })()}
+
+                        {/* Quick 8-Accent Visual Swatch Picker */}
+                        <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
+                            {BANNER_ACCENT_LIST.map((accentItem) => {
+                                const selected = bannerForm.data.accent_theme === accentItem.key;
+                                return (
+                                    <button
+                                        key={accentItem.key}
+                                        type="button"
+                                        onClick={() => bannerForm.setData('accent_theme', accentItem.key)}
+                                        title={accentItem.label}
+                                        className={`flex cursor-pointer flex-col items-center gap-1 rounded-[4px] border p-1.5 text-center transition-all ${
+                                            selected
+                                                ? 'border-[#01a9ac] bg-[#01a9ac]/10 ring-1 ring-[#01a9ac]'
+                                                : 'border-[var(--border-default)] hover:border-[#01a9ac]/60'
+                                        }`}
+                                    >
+                                        <span
+                                            className="h-4 w-full rounded-[2px]"
+                                            style={{ background: accentItem.swatch }}
+                                        />
+                                        <span className="w-full truncate text-[9.5px] font-semibold text-[var(--text-primary)]">
+                                            {accentItem.shortLabel}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div>
                             <label className="mb-1 block text-[12.5px] font-semibold">Lencana Kategori</label>
@@ -3374,7 +3576,7 @@ export default function PortalManagerIndex({
                             <CustomSelect
                                 value={bannerForm.data.accent_theme}
                                 onChange={(val) => bannerForm.setData('accent_theme', val)}
-                                options={BANNER_ACCENT_OPTIONS}
+                                options={BANNER_ACCENT_THEME_OPTIONS}
                             />
                         </div>
                         <div className="sm:col-span-2">
@@ -3465,6 +3667,17 @@ export default function PortalManagerIndex({
                     </div>
                 </form>
             </AppModal>
+
+            <PortalBannerTemplateModal
+                open={bannerTemplateModalMode !== 'closed'}
+                onClose={() => setBannerTemplateModalMode('closed')}
+                context={bannerTemplateContext}
+                currentBannerCount={banners.length}
+                insertingId={insertingBannerTemplateId}
+                mode={bannerTemplateModalMode === 'fill_form' ? 'fill_form' : 'gallery'}
+                onCustomize={handleCustomizeBannerFromTemplate}
+                onQuickInsert={handleQuickInsertBannerTemplate}
+            />
         </>
     );
 }

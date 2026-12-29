@@ -2,6 +2,14 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.35.0] - 2026-12-29
+
+### Ditambahkan
+- **Galeri Template Banner Informasi Siap Pakai & Dapat Disesuaikan (8 Template + 8 Tema Aksen 100% Offline):**
+  - Menambahkan 8 template Banner Informasi siap pakai (*Informasi Biaya / Pendaftaran Gratis*, *Beasiswa Prestasi & Keringanan*, *Pengingat Jadwal Gelombang Aktif*, *Panduan Persiapan Berkas*, *Pilihan Jurusan & Fasilitas*, *Ekstrakurikuler & Pembinaan Bakat*, *Bantuan Pendaftaran di Sekretariat*, dan *Cek Status Verifikasi / Pusat FAQ*) yang otomatis menyesuaikan nama sekolah, jadwal gelombang aktif, status biaya pendaftaran, fitur pengumuman, serta penjurusan.
+  - Menambahkan modal **Template Siap Pakai** di **Kelola Halaman Portal → Banner Informasi** dengan filter kategori, pratinjau visual kartu banner, tombol **Sesuaikan & Simpan** (untuk ubah judul, deskripsi, tautan, warna, atau poster foto sebelum simpan), serta **Pasang Langsung** 1 klik (menghormati batas 10 banner).
+  - Memperluas tema aksen & pola dekoratif SVG inline Banner Informasi dari 5 menjadi **8 tema** (*Teal*, *Emerald*, *Oranye*, *Coral*, *Navy*, *Indigo*, *Samudra*, *Emas*) lengkap dengan **Pratinjau Langsung Banner**, tombol **Isi dari Template**, dan 8 swatch warna cepat di modal editor — tampil identik dengan halaman beranda portal publik.
+
 ## [1.34.0] - 2026-12-29
 
 ### Ditambahkan

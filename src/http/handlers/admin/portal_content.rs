@@ -316,6 +316,9 @@ fn normalize_banner_accent(raw: Option<&str>) -> String {
         "orange" => "orange",
         "coral" => "coral",
         "navy" => "navy",
+        "royal" => "royal",
+        "ocean" => "ocean",
+        "gold" => "gold",
         _ => "teal",
     }
     .to_owned()
