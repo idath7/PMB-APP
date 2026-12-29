@@ -658,7 +658,7 @@ export default function Portal({
                                 <img
                                     src={auth.user.avatar_url}
                                     alt={auth.user.name}
-                                    className="h-5 w-5 rounded-[3px] object-cover"
+                                    className="h-6 w-6 rounded-[4px] object-cover"
                                 />
                             ) : (
                                 <UserIcon className="h-3.5 w-3.5 text-[#01a9ac]" />

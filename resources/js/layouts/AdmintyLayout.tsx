@@ -574,7 +574,7 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
                                 }}
                                 className="flex cursor-pointer items-center gap-2.5"
                             >
-                                <span className="flex h-[30px] w-[30px] items-center justify-center overflow-hidden rounded-[5px] bg-[#01a9ac] text-[12px] font-bold text-white">
+                                <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-[6px] bg-[#01a9ac] text-[13px] font-bold text-white shadow-xs">
                                     {user?.avatar_url ? (
                                         <img
                                             src={user.avatar_url}
@@ -691,9 +691,13 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
                 style={{ boxShadow: '0 0 11px rgba(0, 0, 0, 0.13)' }}
             >
                 {/* Mobile User Summary Header inside Drawer */}
-                <div className="flex items-center gap-2.5 border-b border-white/10 px-4 py-3 lg:hidden">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[5px] bg-[#01a9ac] text-[12px] font-bold text-white">
-                        {initials}
+                <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3 lg:hidden">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-[#01a9ac] text-[13px] font-bold text-white shadow-xs">
+                        {user?.avatar_url ? (
+                            <img src={user.avatar_url} alt={user.name} className="h-full w-full object-cover" />
+                        ) : (
+                            initials
+                        )}
                     </span>
                     <div className="min-w-0">
                         <div className="truncate text-[13px] font-semibold">{user?.name ?? 'Admin'}</div>

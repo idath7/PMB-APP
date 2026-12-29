@@ -2,6 +2,13 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.33.2] - 2026-12-29
+
+### Diperbaiki
+- **Tampilan Foto Profil Lebih Besar, Tajam & Interaktif:**
+  - Memperbesar avatar pada halaman **Profil Saya** (Panel Panitia & Portal Calon Murid) dari `96×96 px` menjadi `160×160 px` (mobile) / `192×192 px` (desktop) dengan header gradien yang lebih proporsional serta fitur klik foto untuk membuka pratinjau penuh (`360×360 px`) di dalam modal kustom.
+  - Memperbesar avatar pada top navbar panel admin (`30×30 px` → `36×36 px`), drawer mobile (`32×32 px` → `40×40 px` dan menampilkan foto profil), serta tombol profil pada header Portal Calon Murid (`20×20 px` → `24×24 px`).
+
 ## [1.33.1] - 2026-12-29
 
 ### Diperbaiki

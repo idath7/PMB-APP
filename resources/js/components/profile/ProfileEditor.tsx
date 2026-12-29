@@ -1,10 +1,11 @@
 import { router, useForm, usePage } from '@inertiajs/react';
-import { Camera, Eye, EyeOff, KeyRound, Lock, Save, Shield, Trash2, User as UserIcon } from 'lucide-react';
+import { Camera, Eye, EyeOff, KeyRound, Lock, Save, Shield, Trash2, User as UserIcon, ZoomIn } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { readUrlEnumParam, useLastViewQuerySync } from '../../hooks/useLastViewQuery';
 import { useDateFormat } from '../../lib/datetime';
 import type { SharedProps } from '../../types/spmb';
+import { AppModal } from '../ui/AppModal';
 import { AvatarCropperModal } from '../ui/AvatarCropperModal';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { CustomSelect } from '../ui/CustomSelect';
@@ -73,6 +74,7 @@ export function ProfileEditor({ profile, variant, baseUrl }: ProfileEditorProps)
     const [cropSrc, setCropSrc] = useState<string | null>(null);
     const [cropFileName, setCropFileName] = useState('avatar.jpg');
     const [cropOpen, setCropOpen] = useState(false);
+    const [previewOpen, setPreviewOpen] = useState(false);
     const [uploadingAvatar, setUploadingAvatar] = useState(false);
     const [showCurrentPwd, setShowCurrentPwd] = useState(false);
     const [showNewPwd, setShowNewPwd] = useState(false);
@@ -186,28 +188,39 @@ export function ProfileEditor({ profile, variant, baseUrl }: ProfileEditorProps)
                     className="overflow-hidden rounded-[5px] bg-[var(--surface-card)]"
                     style={{ boxShadow: 'var(--shadow-card)' }}
                 >
-                    <div className="h-16 bg-gradient-to-r from-[#404E67] to-[#01a9ac]" />
-                    <div className="-mt-12 flex flex-col items-center px-5 pb-5 text-center">
+                    <div className="h-24 bg-gradient-to-r from-[#404E67] to-[#01a9ac] sm:h-28" />
+                    <div className="-mt-20 flex flex-col items-center px-5 pb-5 text-center sm:-mt-24">
                         <div className="relative">
-                            <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-4 border-[var(--surface-card)] bg-[#01a9ac] text-[28px] font-bold text-white shadow-md">
-                                {profile.avatar_url ? (
+                            {profile.avatar_url ? (
+                                <button
+                                    type="button"
+                                    onClick={() => setPreviewOpen(true)}
+                                    aria-label="Lihat foto profil lebih besar"
+                                    title="Klik untuk melihat foto profil lebih besar"
+                                    className="group relative flex h-40 w-40 cursor-pointer items-center justify-center overflow-hidden rounded-full border-[5px] border-[var(--surface-card)] bg-[#01a9ac] shadow-lg transition-transform duration-200 hover:scale-[1.02] sm:h-48 sm:w-48"
+                                >
                                     <img
                                         src={profile.avatar_url}
                                         alt={profile.name}
                                         className="h-full w-full object-cover"
                                     />
-                                ) : (
+                                    <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 text-white opacity-0 transition-all duration-200 group-hover:bg-black/28 group-hover:opacity-100">
+                                        <ZoomIn className="h-7 w-7 drop-shadow" />
+                                    </span>
+                                </button>
+                            ) : (
+                                <div className="flex h-40 w-40 items-center justify-center overflow-hidden rounded-full border-[5px] border-[var(--surface-card)] bg-[#01a9ac] text-[44px] font-bold text-white shadow-lg sm:h-48 sm:w-48 sm:text-[54px]">
                                     <span>{getInitials(profile.name)}</span>
-                                )}
-                            </div>
+                                </div>
+                            )}
                             <button
                                 type="button"
                                 onClick={() => fileInputRef.current?.click()}
                                 aria-label="Ganti foto profil"
                                 title="Ganti foto profil"
-                                className="absolute right-0 bottom-0 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-2 border-[var(--surface-card)] bg-[#01a9ac] text-white shadow-sm transition-colors hover:bg-[#018e91]"
+                                className="absolute right-1.5 bottom-1.5 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border-[3px] border-[var(--surface-card)] bg-[#01a9ac] text-white shadow-md transition-colors hover:bg-[#018e91]"
                             >
-                                <Camera className="h-3.5 w-3.5" />
+                                <Camera className="h-4 w-4" />
                             </button>
                             <input
                                 ref={fileInputRef}
@@ -731,6 +744,47 @@ export function ProfileEditor({ profile, variant, baseUrl }: ProfileEditorProps)
                     </div>
                 </div>
             </div>
+
+            <AppModal
+                open={previewOpen && Boolean(profile.avatar_url)}
+                onClose={() => setPreviewOpen(false)}
+                title={`Foto Profil — ${profile.name}`}
+                subtitle={roleLabel}
+                size="sm"
+                closeOnBackdrop
+                footer={
+                    <div className="flex flex-wrap justify-end gap-2">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setPreviewOpen(false);
+                                fileInputRef.current?.click();
+                            }}
+                            className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-[2px] bg-[#01a9ac] px-3.5 py-1.5 text-[12.5px] font-semibold text-white hover:bg-[#018e91]"
+                        >
+                            <Camera className="h-3.5 w-3.5" />
+                            <span>Ganti & Crop Foto</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setPreviewOpen(false)}
+                            className="inline-flex min-h-[36px] cursor-pointer items-center rounded-[2px] border border-[var(--border-default)] px-3.5 py-1.5 text-[12.5px] font-semibold text-[var(--text-primary)] hover:border-[#01a9ac] hover:text-[#01a9ac]"
+                        >
+                            Tutup
+                        </button>
+                    </div>
+                }
+            >
+                {profile.avatar_url && (
+                    <div className="flex justify-center py-2">
+                        <img
+                            src={profile.avatar_url}
+                            alt={profile.name}
+                            className="aspect-square w-full max-w-[360px] rounded-[8px] border border-[var(--border-default)] object-cover shadow-md"
+                        />
+                    </div>
+                )}
+            </AppModal>
 
             <AvatarCropperModal
                 open={cropOpen}
