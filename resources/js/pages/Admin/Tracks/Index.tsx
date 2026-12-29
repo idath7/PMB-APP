@@ -403,7 +403,7 @@ export default function TracksIndex({ academicYears, selectedYearId, waves = [],
                             {tracks.length === 0 ? (
                                 <div className="px-5 py-6 text-center text-[13px] text-[var(--text-muted)]">
                                     {academicYears.length === 0
-                                        ? 'Buat Tahun Ajaran terlebih dahulu di menu Tahun Ajaran & Gelombang.'
+                                        ? 'Buat Tahun Ajaran terlebih dahulu di menu Tapel & Gelombang.'
                                         : 'Belum ada jalur pendaftaran. Klik tombol + Tambah Jalur untuk memulai.'}
                                 </div>
                             ) : (

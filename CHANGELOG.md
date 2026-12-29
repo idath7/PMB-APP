@@ -2,6 +2,12 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.32.1] - 2026-12-29
+
+### Diperbaiki
+- **Label Sidebar `Tapel & Gelombang` Tidak Terpotong:**
+  - Mengembalikan label menu sidebar menjadi **`Tapel & Gelombang`** agar muat utuh pada lebar sidebar `240px` tanpa terpotong elipsis (`Tahun Ajaran & Gelomba...`).
+
 ## [1.32.0] - 2026-12-29
 
 ### Ditambahkan

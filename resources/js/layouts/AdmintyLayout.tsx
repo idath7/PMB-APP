@@ -144,7 +144,7 @@ export function AdmintyLayout({ title, children }: AdmintyLayoutProps) {
             caption: 'Master SPMB',
             items: [
                 {
-                    label: 'Tahun Ajaran & Gelombang',
+                    label: 'Tapel & Gelombang',
                     href: '/admin/academic',
                     icon: <CalendarRange className="h-4 w-4" strokeWidth={1.75} />,
                     permission: 'academic.manage',
