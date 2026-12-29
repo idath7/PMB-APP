@@ -1,4 +1,4 @@
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { BarElement, CategoryScale, Chart as ChartJS, Legend, LinearScale, Tooltip } from 'chart.js';
 import {
     ArrowRight,
@@ -6,7 +6,6 @@ import {
     ClipboardCheck,
     FileSpreadsheet,
     GraduationCap,
-    History,
     LayoutDashboard,
     UserCheck,
 } from 'lucide-react';
@@ -17,10 +16,8 @@ import { KpiCard } from '../../components/adminty/KpiCard';
 import { PageHeader } from '../../components/adminty/PageHeader';
 import { CustomSelect } from '../../components/ui/CustomSelect';
 import type { SelectOption } from '../../components/ui/CustomSelect';
-import { formatRelativeVisitedAt, useSyncedLastViewState } from '../../hooks/useLastViewQuery';
 import { usePermission } from '../../hooks/usePermission';
 import { useDateFormat } from '../../lib/datetime';
-import type { SharedProps } from '../../types/spmb';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend);
 
@@ -135,18 +132,8 @@ export default function Dashboard({
     schoolDetail,
     updatedAt,
 }: DashboardProps) {
-    const page = usePage<SharedProps>();
     const { can } = usePermission();
     const { formatTime, formatDateRange } = useDateFormat();
-    const syncedLastView = useSyncedLastViewState(
-        page.props.lastViewUrl,
-        page.props.lastWorkingView,
-        page.props.recentViews,
-    );
-    const resumeTarget =
-        syncedLastView.lastWorkingView && syncedLastView.lastWorkingView.url !== page.url
-            ? syncedLastView.lastWorkingView
-            : null;
 
     const scopeValue =
         activeScope === 'wave' && selectedWaveId
@@ -290,37 +277,6 @@ export default function Dashboard({
                     </div>
                 }
             />
-
-            {/* Strip Ringkas: Lanjutkan Halaman Kerja Terakhir */}
-            {resumeTarget && (
-                <div
-                    className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[5px] border border-[#01a9ac]/25 bg-[var(--surface-card)] px-4 py-3"
-                    style={{ boxShadow: 'var(--shadow-card)' }}
-                >
-                    <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] bg-[#01a9ac]/12 text-[#01a9ac]">
-                            <History className="h-4 w-4" />
-                        </span>
-                        <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-muted)]">
-                                <span className="font-semibold text-[#01a9ac]">Lanjutkan Terakhir Dilihat</span>
-                                <span>·</span>
-                                <span>{formatRelativeVisitedAt(resumeTarget.visited_at)}</span>
-                            </div>
-                            <div className="truncate text-[13px] font-bold text-[var(--text-heading)]">
-                                {resumeTarget.label}
-                            </div>
-                        </div>
-                    </div>
-                    <Link
-                        href={resumeTarget.url}
-                        className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-[2px] bg-[#01a9ac] px-3.5 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-[#018e91]"
-                    >
-                        <span>Lanjutkan</span>
-                        <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
-                </div>
-            )}
 
             {/* Clean Install Quick-Start Banner (tampil hanya saat belum ada Tahun Ajaran, Jurusan & Jalur) */}
             {!activeYear && stats.total_majors === 0 && stats.total_tracks === 0 && (

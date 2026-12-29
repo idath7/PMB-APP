@@ -2,6 +2,12 @@
 
 Seluruh perubahan penting pada **Portal Web SPMB** dicatat pada dokumen ini mengikuti standar [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.33.3] - 2026-12-29
+
+### Diperbaiki
+- **Penghapusan Strip "Lanjutkan Terakhir Dilihat" di Halaman Dashboard Admin:**
+  - Menghapus blok banner *Lanjutkan Terakhir Dilihat* dari halaman Dashboard agar tata letak Dashboard kembali bersih seperti semula, sementara seluruh fungsi `session lastview` (redirect login, memori tab/filter, & riwayat di navbar) tetap berjalan normal.
+
 ## [1.33.2] - 2026-12-29
 
 ### Diperbaiki
